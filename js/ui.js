@@ -212,3 +212,89 @@ export function renderDashboard(ventas, gastos) {
 
   tbody.innerHTML = filas;
 }
+
+export function renderInventario(items = [], filtro = "TODOS", onAjustar) {
+    const contenedor = document.getElementById("lista-inventario");
+    if (!contenedor) return;
+  
+    const filtrados = filtro === "TODOS"
+      ? items
+      : items.filter(i => i.categoria === filtro);
+  
+    if (!filtrados.length) {
+      contenedor.innerHTML = `<p class="subtitle">No hay ítems registrados en esta categoría.</p>`;
+      return;
+    }
+  
+    contenedor.innerHTML = filtrados.map(item => {
+      const bajo = Number(item.cantidad) <= Number(item.minimo);
+      const paso = item.unidad === "g" ? 50 : 1;
+      return `
+        <div class="inv-item ${bajo ? "stock-bajo" : ""}">
+          <div>
+            <strong>${item.nombre}</strong>
+            <div class="subtitle">${item.categoria} ${bajo ? "⚠️ Stock bajo" : ""}</div>
+          </div>
+          <div class="inv-controls">
+            <button class="btn-mini" data-id="${item.id}" data-delta="-${paso}">-${paso}</button>
+            <span style="min-width:65px; text-align:center; font-weight:700;">
+              ${item.cantidad} ${item.unidad}
+            </span>
+            <button class="btn-mini" data-id="${item.id}" data-delta="${paso}">+${paso}</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+  
+    contenedor.querySelectorAll(".btn-mini").forEach(btn => {
+      btn.addEventListener("click", () => {
+        onAjustar(btn.dataset.id, Number(btn.dataset.delta));
+      });
+    });
+  }
+  
+  export function renderPedidos(pedidos = [], filtro = "PENDIENTES", onCambiarEstado) {
+    const contenedor = document.getElementById("lista-pedidos");
+    if (!contenedor) return;
+  
+    const activos = pedidos.filter(p => p.estado !== "Entregado");
+    const filtrados = (filtro === "PENDIENTES" ? activos : activos.filter(p => p.estado === filtro))
+      .sort((a, b) => new Date(a.fecha_entrega) - new Date(b.fecha_entrega));
+  
+    if (!filtrados.length) {
+      contenedor.innerHTML = `<p class="subtitle">No hay pedidos pendientes en esta etapa.</p>`;
+      return;
+    }
+  
+    const claseEstado = {
+      "Por imprimir": "estado-imprimir",
+      "En pintura": "estado-pintura",
+      "Listo": "estado-listo"
+    };
+  
+    contenedor.innerHTML = filtrados.map(p => {
+      const saldo = Number(p.total) - Number(p.abono || 0);
+      return `
+        <div class="inv-item" style="flex-direction: column; align-items: stretch; gap: 8px;">
+          <div class="flex-between">
+            <strong>${p.cliente} — Entrega: ${p.fecha_entrega}</strong>
+            <span class="badge-estado ${claseEstado[p.estado] || ""}">${p.estado}</span>
+          </div>
+          <div>${p.detalle_pedido}</div>
+          <div class="flex-between subtitle">
+            <span>Saldo por cobrar: <b>$${saldo.toLocaleString("es-CO")}</b> (Total: $${Number(p.total).toLocaleString("es-CO")})</span>
+            <select class="select-estado" data-id="${p.id}" style="width:auto; padding:4px 8px;">
+              <option value="Por imprimir" ${p.estado === "Por imprimir" ? "selected" : ""}>🖨️ Por imprimir</option>
+              <option value="En pintura" ${p.estado === "En pintura" ? "selected" : ""}>🎨 En pintura</option>
+              <option value="Listo" ${p.estado === "Listo" ? "selected" : ""}>✅ Listo</option>
+              <option value="Entregado">💰 Entregado</option>
+            </select>
+          </div>
+        </div>
+      `;
+    }).join("");
+  
+    contenedor.querySelectorAll(".select-estado").forEach(sel => {
+      sel.addEventListener("change", () => onCambiarEstado(sel.dataset.id, sel.value));
+    });
+  }

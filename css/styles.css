@@ -511,3 +511,50 @@
     margin: 10px 0 0;
     display: none;
   }
+
+  .inv-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 12px;
+  }
+  
+  .inv-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg);
+  }
+  
+  .inv-item.stock-bajo {
+    border-left: 4px solid var(--danger);
+    background: rgba(239, 68, 68, 0.05);
+  }
+  
+  .inv-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  
+  .btn-mini {
+    padding: 4px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    font-weight: 700;
+    cursor: pointer;
+  }
+  
+  .badge-estado {
+    font-size: 0.75rem;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 999px;
+  }
+  .estado-imprimir { background: #fef3c7; color: #92400e; }
+  .estado-pintura  { background: #e0e7ff; color: #3730a3; }
+  .estado-listo    { background: #dcfce7; color: #166534; }

@@ -34,6 +34,8 @@
         <button class="tab-btn active" data-tab="ventas">1. Ventas</button>
         <button class="tab-btn" data-tab="catalogo">2. Catálogo</button>
         <button class="tab-btn" data-tab="gastos">3. Gastos y Aportes</button>
+        <button class="tab-btn" data-tab="tab-inventario">4. Inventario</button>
+        <button class="tab-btn" data-tab="tab-pedidos">5. Pedidos</button>  
       </nav>
     </div>
   </header>
@@ -237,6 +239,101 @@
       </div>
     </div>
   </section>
+
+  <!-- PESTAÑA 4: INVENTARIO -->
+<section id="tab-inventario" class="tab-content">
+  <div class="card">
+    <h3>📦 Registrar / Actualizar Ítem</h3>
+    <form id="form-inventario" class="grid-2">
+      <div>
+        <label>Categoría</label>
+        <select id="inv-categoria" required>
+          <option value="Filamento">🧵 Filamento (gramos)</option>
+          <option value="Pintura / Insumo">🎨 Pintura / Insumo</option>
+          <option value="Empaque">📦 Cajas / Empaques</option>
+          <option value="Producto Terminado">🗿 Figura / Bandeja Lista</option>
+        </select>
+      </div>
+      <div>
+        <label>Nombre / Color / Referencia</label>
+        <input type="text" id="inv-nombre" placeholder="Ej: PLA Blanco, Bandeja Ovalada" required />
+      </div>
+      <div>
+        <label>Cantidad Actual</label>
+        <input type="number" id="inv-cantidad" step="any" min="0" placeholder="Ej: 850" required />
+      </div>
+      <div>
+        <label>Unidad & Alerta Mínima</label>
+        <div class="flex-gap">
+          <select id="inv-unidad">
+            <option value="g">g (gramos)</option>
+            <option value="und">und (unidades)</option>
+            <option value="ml">ml</option>
+          </select>
+          <input type="number" id="inv-minimo" min="0" value="100" title="Stock mínimo para alerta" />
+        </div>
+      </div>
+      <button type="submit" class="btn btn-primary btn-block col-span-2">Guardar en Inventario</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="flex-between">
+      <h3>📋 Stock Actual</h3>
+      <select id="filtro-inv" style="width: auto;">
+        <option value="TODOS">Todas las categorías</option>
+        <option value="Filamento">Filamentos</option>
+        <option value="Pintura / Insumo">Pinturas / Insumos</option>
+        <option value="Empaque">Empaques</option>
+        <option value="Producto Terminado">Productos Terminados</option>
+      </select>
+    </div>
+    <div id="lista-inventario" class="inv-list"></div>
+  </div>
+</section>
+
+<!-- PESTAÑA 5: PEDIDOS PENDIENTES -->
+<section id="tab-pedidos" class="tab-content">
+  <div class="card">
+    <h3>🗓️ Nuevo Pedido Pendiente</h3>
+    <form id="form-pedidos" class="grid-2">
+      <div>
+        <label>Cliente / WhatsApp</label>
+        <input type="text" id="ped-cliente" placeholder="Ej: Laura Gómez" required />
+      </div>
+      <div>
+        <label>Fecha de Entrega</label>
+        <input type="date" id="ped-entrega" required />
+      </div>
+      <div class="col-span-2">
+        <label>Piezas y especificaciones</label>
+        <input type="text" id="ped-detalle" placeholder="Ej: 1 Kit 3 figuras + bandeja ovalada" required />
+      </div>
+      <div>
+        <label>Valor Total ($)</label>
+        <input type="number" id="ped-total" min="0" placeholder="45000" required />
+      </div>
+      <div>
+        <label>Abono recibido ($)</label>
+        <input type="number" id="ped-abono" min="0" value="0" />
+      </div>
+      <button type="submit" class="btn btn-primary btn-block col-span-2">Agendar Pedido</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="flex-between">
+      <h3>⏳ Cola de Producción</h3>
+      <select id="filtro-pedidos" style="width: auto;">
+        <option value="PENDIENTES">Todos los pendientes</option>
+        <option value="Por imprimir">🖨️ Por imprimir</option>
+        <option value="En pintura">🎨 En pintura</option>
+        <option value="Listo">✅ Listo para entregar</option>
+      </select>
+    </div>
+    <div id="lista-pedidos" class="inv-list"></div>
+  </div>
+</section>
 </div>
 
 <div class="toast" id="toast">Listo</div>

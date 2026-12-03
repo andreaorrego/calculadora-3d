@@ -16,6 +16,8 @@ export async function fetchAllData() {
   return {
     catalogo: dataVentas.catalogo || [],
     ventas: dataVentas.ventas || [],
+    inventario: dataVentas.inventario || [],
+    pedidos: dataVentas.pedidos || [],
     gastos: (dataGastos.gastos || []).map((g, i) => ({
       id: g.id || "g_" + i,
       fecha: g.fecha || "",
@@ -39,4 +41,22 @@ export async function addRowToSheet(urlDestino, payload) {
 export async function deleteRowFromSheet(urlDestino, sheet, id) {
   const urlBorrar = `${urlDestino}?action=delete&sheet=${encodeURIComponent(sheet)}&id=${encodeURIComponent(String(id).trim())}`;
   await fetch(urlBorrar);
+}
+
+export async function guardarItemInventario(payload) {
+  await fetch(CONFIG.SHEETS_URL, {
+    method: "POST",
+    mode: "no-cors",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ action: "inventario", ...payload })
+  });
+}
+
+export async function guardarPedido(payload) {
+  await fetch(CONFIG.SHEETS_URL, {
+    method: "POST",
+    mode: "no-cors",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ action: "pedidos", ...payload })
+  });
 }

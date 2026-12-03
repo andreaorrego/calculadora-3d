@@ -1,6 +1,12 @@
 import { CONFIG } from "./config.js";
 import { calcularRepartoPorEtapas } from "./finance.js";
-import { fetchAllData, addRowToSheet, deleteRowFromSheet } from "./api.js";
+import {
+  fetchAllData,
+  addRowToSheet,
+  deleteRowFromSheet,
+  guardarItemInventario,
+  guardarPedido
+} from "./api.js";
 import {
   setStatus,
   showToast,
@@ -8,14 +14,18 @@ import {
   renderGastos,
   renderPedido,
   renderPreviewPedido,
-  renderDashboard
+  renderDashboard,
+  renderInventario,
+  renderPedidos
 } from "./ui.js";
 
 const state = {
   catalogo: [],
   ventas: [],
   gastos: [],
-  pedidoActual: []
+  pedidoActual: [],
+  inventario: [],
+  pedidos: []
 };
 
 async function sincronizar() {
@@ -25,11 +35,15 @@ async function sincronizar() {
     state.catalogo = data.catalogo;
     state.ventas = data.ventas;
     state.gastos = data.gastos;
+    state.inventario = data.inventario || [];
+    state.pedidos = data.pedidos || [];
 
     renderCatalogo(state.catalogo);
     renderGastos(state.gastos);
     renderDashboard(state.ventas, state.gastos);
     renderPreviewPedido(state.pedidoActual, state.ventas, state.gastos);
+    renderInventario(state.inventario, "TODOS", manejarAjusteStock);
+    renderPedidos(state.pedidos, "PENDIENTES", manejarCambioEstadoPedido);
     setStatus("");
   } catch (err) {
     if (err.message === "MISSING_URL") {
@@ -190,6 +204,24 @@ function copiarResumen() {
   showToast("Resumen copiado al portapapeles");
 }
 
+async function manejarAjusteStock(id, delta) {
+  const item = state.inventario.find((i) => String(i.id) === String(id));
+  if (!item) return;
+  const filtroActual = document.getElementById("filtro-inv")?.value || "TODOS";
+  item.cantidad = Math.max(0, Number(item.cantidad) + delta);
+  renderInventario(state.inventario, filtroActual, manejarAjusteStock);
+  await guardarItemInventario({ tipo: "ajustar", id: item.id, cantidad: item.cantidad });
+}
+
+async function manejarCambioEstadoPedido(id, nuevoEstado) {
+  const pedido = state.pedidos.find((p) => String(p.id) === String(id));
+  if (!pedido) return;
+  const filtroActual = document.getElementById("filtro-pedidos")?.value || "PENDIENTES";
+  pedido.estado = nuevoEstado;
+  renderPedidos(state.pedidos, filtroActual, manejarCambioEstadoPedido);
+  await guardarPedido({ tipo: "estado", id: pedido.id, estado: nuevoEstado });
+}
+
 function initEventListeners() {
   document.getElementById("btn-sync").addEventListener("click", sincronizar);
   document.getElementById("btn-agregar-pedido").addEventListener("click", agregarAlPedido);
@@ -215,7 +247,7 @@ function initEventListeners() {
     });
   });
 
-  // Delegación de eventos para botones dinámicos (borrar filas / quitar del carrito)
+  // Delegación de eventos para botones dinámicos
   document.body.addEventListener("click", (e) => {
     const deleteBtn = e.target.closest("[data-delete-sheet]");
     if (deleteBtn) {
@@ -228,39 +260,97 @@ function initEventListeners() {
       quitarDelPedido(removePiezaBtn.dataset.removePieza);
     }
   });
+
+  // --- EVENTOS INVENTARIO ---
+  const formInv = document.getElementById("form-inventario");
+  const filtroInv = document.getElementById("filtro-inv");
+
+  if (formInv) {
+    formInv.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const nuevo = {
+        id: Date.now().toString(),
+        categoria: document.getElementById("inv-categoria").value,
+        nombre: document.getElementById("inv-nombre").value.trim(),
+        cantidad: Number(document.getElementById("inv-cantidad").value),
+        unidad: document.getElementById("inv-unidad").value,
+        minimo: Number(document.getElementById("inv-minimo").value || 0)
+      };
+      state.inventario.push(nuevo);
+      renderInventario(state.inventario, filtroInv.value, manejarAjusteStock);
+      formInv.reset();
+      await guardarItemInventario({ tipo: "nuevo", item: nuevo });
+    });
+  }
+
+  if (filtroInv) {
+    filtroInv.addEventListener("change", () => {
+      renderInventario(state.inventario, filtroInv.value, manejarAjusteStock);
+    });
+  }
+
+  // --- EVENTOS PEDIDOS ---
+  const formPedidos = document.getElementById("form-pedidos");
+  const filtroPedidos = document.getElementById("filtro-pedidos");
+
+  if (formPedidos) {
+    formPedidos.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const nuevoPedido = {
+        id: Date.now().toString(),
+        fecha_pedido: new Date().toISOString().split("T")[0],
+        fecha_entrega: document.getElementById("ped-entrega").value,
+        cliente: document.getElementById("ped-cliente").value.trim(),
+        detalle_pedido: document.getElementById("ped-detalle").value.trim(),
+        total: Number(document.getElementById("ped-total").value),
+        abono: Number(document.getElementById("ped-abono").value || 0),
+        estado: "Por imprimir"
+      };
+      state.pedidos.push(nuevoPedido);
+      renderPedidos(state.pedidos, filtroPedidos.value, manejarCambioEstadoPedido);
+      formPedidos.reset();
+      await guardarPedido({ tipo: "nuevo", pedido: nuevoPedido });
+    });
+  }
+
+  if (filtroPedidos) {
+    filtroPedidos.addEventListener("change", () => {
+      renderPedidos(state.pedidos, filtroPedidos.value, manejarCambioEstadoPedido);
+    });
+  }
 }
 
 function iniciarConAutenticacion() {
-    const overlay = document.getElementById("auth-overlay");
-    const appContainer = document.getElementById("app-container");
-    const form = document.getElementById("auth-form");
-    const input = document.getElementById("auth-input");
-    const errorMsg = document.getElementById("auth-error");
-  
-    const desbloquear = () => {
-      sessionStorage.setItem("auth_3d_ok", "1");
-      overlay.classList.add("hidden");
-      appContainer.classList.remove("hidden");
-      initEventListeners();
-      sincronizar();
-    };
-  
-    if (sessionStorage.getItem("auth_3d_ok") === "1") {
-      desbloquear();
-      return;
-    }
-  
-    form.addEventListener("submit", (e) => {
-      e.preventDefault();
-      if (input.value.trim() === CONFIG.ACCESS_PIN) {
-        errorMsg.style.display = "none";
-        desbloquear();
-      } else {
-        errorMsg.style.display = "block";
-        input.value = "";
-        input.focus();
-      }
-    });
+  const overlay = document.getElementById("auth-overlay");
+  const appContainer = document.getElementById("app-container");
+  const form = document.getElementById("auth-form");
+  const input = document.getElementById("auth-input");
+  const errorMsg = document.getElementById("auth-error");
+
+  const desbloquear = () => {
+    sessionStorage.setItem("auth_3d_ok", "1");
+    overlay.classList.add("hidden");
+    appContainer.classList.remove("hidden");
+    initEventListeners();
+    sincronizar();
+  };
+
+  if (sessionStorage.getItem("auth_3d_ok") === "1") {
+    desbloquear();
+    return;
   }
-  
-  iniciarConAutenticacion();
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (input.value.trim() === CONFIG.ACCESS_PIN) {
+      errorMsg.style.display = "none";
+      desbloquear();
+    } else {
+      errorMsg.style.display = "block";
+      input.value = "";
+      input.focus();
+    }
+  });
+}
+
+iniciarConAutenticacion();
