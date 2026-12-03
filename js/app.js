@@ -115,49 +115,66 @@ function quitarDelPedido(id) {
 }
 
 function registrarVenta() {
-  if (state.pedidoActual.length === 0) return alert("Agrega al menos una pieza al pedido.");
-
-  let mat = 0;
-  let luz = 0;
-  let desg = 0;
-  const nombres = [];
-
-  state.pedidoActual.forEach((i) => {
-    mat += Number(i.mat) * i.cant;
-    luz += Number(i.luz) * i.cant;
-    desg += Number(i.desg) * i.cant;
-    nombres.push(`${i.cant}x ${i.nombre}`);
-  });
-
-  const pint = Math.max(0, parseFloat(document.getElementById("pintura-extra").value) || 0);
-  const ingreso = Math.max(0, parseFloat(document.getElementById("precio-venta").value) || 0);
-  const caja = Number((mat + luz + desg + pint).toFixed(2));
-  const utilidad = Number(Math.max(0, ingreso - caja).toFixed(2));
-  const rep = calcularRepartoPorEtapas(utilidad, state.ventas, state.gastos);
-
-  const ahora = new Date();
-  const fecha =
-    ahora.toLocaleDateString("es-CO", { day: "2-digit", month: "short" }) +
-    " " +
-    ahora.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
-
-  const row = {
-    id: "v_" + Date.now(),
-    fecha,
-    detalle: nombres.join(" + ") + (pint > 0 ? " (+pintura)" : ""),
-    ingreso,
-    caja,
-    utilidad,
-    andrea: Number(rep.andrea.toFixed(2)),
-    nico: Number(rep.nico.toFixed(2)),
-    mariana: Number(rep.mariana.toFixed(2))
-  };
-
-  state.pedidoActual = [];
-  document.getElementById("pintura-extra").value = 0;
-  renderPedido(state.pedidoActual, state.ventas, state.gastos);
-  guardarEnSheets(CONFIG.SHEETS_URL, { sheet: "Ventas", action: "add", row });
-}
+    if (state.pedidoActual.length === 0) return alert("Agrega al menos una pieza al pedido.");
+  
+    let mat = 0;
+    let luz = 0;
+    let desg = 0;
+    const nombres = [];
+  
+    state.pedidoActual.forEach((i) => {
+      mat += Number(i.mat) * i.cant;
+      luz += Number(i.luz) * i.cant;
+      desg += Number(i.desg) * i.cant;
+      nombres.push(`${i.cant}x ${i.nombre}`);
+    });
+  
+    const pint = Math.max(0, parseFloat(document.getElementById("pintura-extra").value) || 0);
+    const ingreso = Math.max(0, parseFloat(document.getElementById("precio-venta").value) || 0);
+    const caja = Number((mat + luz + desg + pint).toFixed(2));
+    const utilidad = Number(Math.max(0, ingreso - caja).toFixed(2));
+    const rep = calcularRepartoPorEtapas(utilidad, state.ventas, state.gastos);
+  
+    const ahora = new Date();
+    const fecha =
+      ahora.toLocaleDateString("es-CO", { day: "2-digit", month: "short" }) +
+      " " +
+      ahora.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
+  
+    const row = {
+      id: "v_" + Date.now(),
+      fecha,
+      detalle: nombres.join(" + ") + (pint > 0 ? " (+pintura)" : ""),
+      ingreso,
+      caja,
+      utilidad,
+      andrea: Number(rep.andrea.toFixed(2)),
+      nico: Number(rep.nico.toFixed(2)),
+      mariana: Number(rep.mariana.toFixed(2))
+    };
+  
+    // Descontar automáticamente del Inventario (Productos Terminados)
+    for (const piezaVendida of state.pedidoActual) {
+      const itemInv = state.inventario.find(
+        (inv) =>
+          inv.categoria === "Producto Terminado" &&
+          inv.nombre.trim().toLowerCase() === piezaVendida.nombre.trim().toLowerCase()
+      );
+  
+      if (itemInv) {
+        itemInv.cantidad = Math.max(0, Number(itemInv.cantidad) - Number(piezaVendida.cant));
+        guardarItemInventario({ tipo: "ajustar", id: itemInv.id, cantidad: itemInv.cantidad });
+      }
+    }
+  
+    const filtroActual = document.getElementById("filtro-inv")?.value || "TODOS";
+    renderInventario(state.inventario, filtroActual, manejarAjusteStock);
+  
+    state.pedidoActual = [];
+    document.getElementById("pintura-extra").value = 0;
+    renderPedido(state.pedidoActual, state.ventas, state.gastos);
+    guardarEnSheets(CONFIG.SHEETS_URL, { sheet: "Ventas", action: "add", row });
+  }
 
 function agregarPiezaCatalogo() {
   const nombre = document.getElementById("cat-nombre").value.trim();
