@@ -65,32 +65,61 @@ async function guardarEnSheets(urlDestino, payload) {
 }
 
 async function manejarEliminacion(sheet, id) {
-  if (!confirm("¿Eliminar este registro de Google Sheets?")) return;
-  let urlDestino = CONFIG.SHEETS_URL;
-
-  if (sheet === "Ventas") {
-    state.ventas = state.ventas.filter((v) => String(v.id).trim() !== String(id).trim());
-    renderDashboard(state.ventas, state.gastos);
-    renderPreviewPedido(state.pedidoActual, state.ventas, state.gastos);
-  } else if (sheet === "Catalogo") {
-    state.catalogo = state.catalogo.filter((p) => String(p.id).trim() !== String(id).trim());
-    renderCatalogo(state.catalogo);
-  } else if (sheet === "Gastos") {
-    urlDestino = CONFIG.GASTOS_URL;
-    state.gastos = state.gastos.filter((g) => String(g.id).trim() !== String(id).trim());
-    renderGastos(state.gastos);
-    renderDashboard(state.ventas, state.gastos);
-    renderPreviewPedido(state.pedidoActual, state.ventas, state.gastos);
+    if (!confirm("¿Eliminar este registro de Google Sheets?")) return;
+    let urlDestino = CONFIG.SHEETS_URL;
+  
+    if (sheet === "Ventas") {
+      const ventaEliminada = state.ventas.find((v) => String(v.id).trim() === String(id).trim());
+  
+      // Devolver unidades al inventario si la venta tenía productos terminados
+      if (ventaEliminada && ventaEliminada.detalle) {
+        const limpio = String(ventaEliminada.detalle).replace(" (+pintura)", "");
+        const partes = limpio.split(" + ");
+  
+        for (const parte of partes) {
+          const match = parte.trim().match(/^(\d+)x\s+(.+)$/i);
+          if (match) {
+            const cant = Number(match[1]);
+            const nombrePieza = match[2].trim().toLowerCase();
+            const itemInv = state.inventario.find(
+              (inv) =>
+                inv.categoria === "Producto Terminado" &&
+                inv.nombre.trim().toLowerCase() === nombrePieza
+            );
+  
+            if (itemInv) {
+              itemInv.cantidad = Number(itemInv.cantidad) + cant;
+              await guardarItemInventario({ tipo: "ajustar", id: itemInv.id, cantidad: itemInv.cantidad });
+            }
+          }
+        }
+  
+        const filtroActual = document.getElementById("filtro-inv")?.value || "TODOS";
+        renderInventario(state.inventario, filtroActual, manejarAjusteStock);
+      }
+  
+      state.ventas = state.ventas.filter((v) => String(v.id).trim() !== String(id).trim());
+      renderDashboard(state.ventas, state.gastos);
+      renderPreviewPedido(state.pedidoActual, state.ventas, state.gastos);
+    } else if (sheet === "Catalogo") {
+      state.catalogo = state.catalogo.filter((p) => String(p.id).trim() !== String(id).trim());
+      renderCatalogo(state.catalogo);
+    } else if (sheet === "Gastos") {
+      urlDestino = CONFIG.GASTOS_URL;
+      state.gastos = state.gastos.filter((g) => String(g.id).trim() !== String(id).trim());
+      renderGastos(state.gastos);
+      renderDashboard(state.ventas, state.gastos);
+      renderPreviewPedido(state.pedidoActual, state.ventas, state.gastos);
+    }
+  
+    setStatus("Eliminando en Google Sheets...");
+    try {
+      await deleteRowFromSheet(urlDestino, sheet, id);
+      await sincronizar();
+    } catch (e) {
+      setStatus("Error al borrar en Google Sheets.");
+    }
   }
-
-  setStatus("Eliminando en Google Sheets...");
-  try {
-    await deleteRowFromSheet(urlDestino, sheet, id);
-    await sincronizar();
-  } catch (e) {
-    setStatus("Error al borrar en Google Sheets.");
-  }
-}
 
 function agregarAlPedido() {
   const id = document.getElementById("select-pieza").value;
