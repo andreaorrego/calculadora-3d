@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sistema Sincronizado 3D - Ventas, Catálogo y Gastos</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <!-- PANTALLA DE ACCESO -->
+  <div id="auth-overlay" class="auth-overlay">
+    <div class="auth-card">
+      <h2>🔒 Acceso Equipo 3D</h2>
+      <p class="subtitle">Ingresa la clave compartida para administrar ventas y caja.</p>
+      <form id="auth-form">
+        <input type="password" id="auth-input" placeholder="Contraseña" autocomplete="current-password" required />
+        <button type="submit" class="btn btn-primary btn-block mt-8">Entrar al sistema</button>
+      </form>
+      <p id="auth-error" class="auth-error">Clave incorrecta. Intenta de nuevo.</p>
+    </div>
+  </div>
+  
+  <div class="container hidden" id="app-container">
+
+<div class="container">
+  <header class="header">
+    <div>
+      <h1>Sistema Sincronizado 3D (Google Sheets)</h1>
+      <div class="subtitle">Ventas, catálogo de costos, aportes y control de caja en tiempo real</div>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-outline" id="btn-sync">↻ Sincronizar</button>
+      <nav class="tabs">
+        <button class="tab-btn active" data-tab="ventas">1. Ventas</button>
+        <button class="tab-btn" data-tab="catalogo">2. Catálogo</button>
+        <button class="tab-btn" data-tab="gastos">3. Gastos y Aportes</button>
+      </nav>
+    </div>
+  </header>
+
+  <div class="status-bar" id="status-bar">Sincronizando con Google Sheets...</div>
+
+  <section class="kpis">
+    <div class="kpi">
+      <div class="kpi-label">Deuda Total Pendiente</div>
+      <div class="kpi-val" id="kpi-deuda">$4.545.137</div>
+      <div class="kpi-sub" id="kpi-pct">Etapa 1 (Insumos)</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Saldo Disponible en Caja</div>
+      <div class="kpi-val text-warning" id="kpi-caja">$27.210</div>
+      <div class="kpi-sub" id="kpi-caja-detalle">Ahorrado: $27.210 | Gastado caja: $0</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Abonado a Socios</div>
+      <div class="kpi-val text-success" id="kpi-abonado">$102.790</div>
+      <div class="kpi-sub">Acumulado histórico</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Ganancia Libre Empresa</div>
+      <div class="kpi-val text-primary" id="kpi-libre">$0</div>
+      <div class="kpi-sub">Disponible tras pagar deudas</div>
+    </div>
+  </section>
+
+  <!-- PESTAÑA 1: VENTAS -->
+  <main id="tab-ventas" class="tab-content active">
+    <div class="grid">
+      <div class="card">
+        <h2>Armar Pedido desde el Catálogo</h2>
+        <div class="row-3">
+          <div>
+            <label for="select-pieza">Seleccionar pieza</label>
+            <select id="select-pieza"></select>
+          </div>
+          <div>
+            <label for="cant-pieza">Cantidad</label>
+            <input type="number" id="cant-pieza" value="1" min="1" />
+          </div>
+          <div>
+            <button class="btn btn-outline btn-block" id="btn-agregar-pedido">+ Agregar</button>
+          </div>
+        </div>
+
+        <div class="cart-list" id="lista-pedido">
+          <div class="cart-empty">Agrega piezas arriba para sumar sus costos automáticamente.</div>
+        </div>
+
+        <div class="row-2">
+          <div>
+            <label for="pintura-extra">Pintura extra (COP)</label>
+            <input type="number" id="pintura-extra" value="0" min="0" step="100" />
+          </div>
+          <div>
+            <label for="precio-venta">Precio cobrado al cliente (COP)</label>
+            <input type="number" id="precio-venta" value="0" min="0" step="500" />
+          </div>
+        </div>
+
+        <div class="preview-box">
+          <div class="preview-line"><span>• Material total:</span> <span id="res-mat">$0</span></div>
+          <div class="preview-line"><span>• Energía (Luz) total:</span> <span id="res-luz">$0</span></div>
+          <div class="preview-line"><span>• Desgaste máquina total:</span> <span id="res-desg">$0</span></div>
+          <div class="preview-line"><span>• Pintura total:</span> <span id="res-pint">$0</span></div>
+          <div class="preview-line total text-warning"><span>Total a Caja (Insumos):</span> <span id="res-caja">$0</span></div>
+          <div class="preview-line total text-success"><span>Utilidad a Repartir:</span> <span id="res-util">$0</span></div>
+          <hr class="divider" />
+          <div class="preview-line"><span id="lbl-andrea">→ Andrea:</span> <strong id="res-andrea">$0</strong></div>
+          <div class="preview-line"><span id="lbl-nico">→ Nico:</span> <strong id="res-nico">$0</strong></div>
+          <div class="preview-line"><span id="lbl-mariana">→ Mariana:</span> <strong id="res-mariana">$0</strong></div>
+        </div>
+
+        <button class="btn btn-primary btn-block" id="btn-registrar-venta">Guardar Venta en la Nube</button>
+        <button class="btn btn-outline btn-block mt-8" id="btn-copiar-resumen">Copiar resumen para WhatsApp</button>
+      </div>
+
+      <div class="card">
+        <h2>Estado de Deudas por Socio</h2>
+        <div id="lista-socios"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Últimas 5 Ventas Registradas</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              <th>Detalle</th>
+              <th class="num">Venta</th>
+              <th class="num">A Caja</th>
+              <th class="num">Andrea</th>
+              <th class="num">Nico</th>
+              <th class="num">Mariana</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="tabla-historial"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <!-- PESTAÑA 2: CATÁLOGO -->
+  <section id="tab-catalogo" class="tab-content">
+    <div class="card">
+      <h2>Agregar Pieza al Catálogo Compartido</h2>
+      <div class="row-5">
+        <div><label for="cat-nombre">Nombre</label><input type="text" id="cat-nombre" placeholder="Ej: Reno navideño" /></div>
+        <div><label for="cat-mat">Material ($)</label><input type="number" id="cat-mat" step="0.01" min="0" /></div>
+        <div><label for="cat-luz">Luz ($)</label><input type="number" id="cat-luz" step="0.01" min="0" /></div>
+        <div><label for="cat-desg">Desgaste ($)</label><input type="number" id="cat-desg" step="0.01" min="0" /></div>
+        <div><label for="cat-sug">Precio sug. ($)</label><input type="number" id="cat-sug" step="100" min="0" /></div>
+      </div>
+      <button class="btn btn-success" id="btn-agregar-catalogo">+ Guardar en Google Sheets</button>
+    </div>
+
+    <div class="card">
+      <h2>Catálogo de Piezas en la Nube</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Pieza</th>
+              <th class="num">Material</th>
+              <th class="num">Luz</th>
+              <th class="num">Desgaste</th>
+              <th class="num">Costo Directo</th>
+              <th class="num">Sugerido</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="tabla-catalogo"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- PESTAÑA 3: GASTOS Y APORTES -->
+  <section id="tab-gastos" class="tab-content">
+    <div class="card">
+      <h2>Registrar Compra o Gasto</h2>
+      <div class="row-gastos">
+        <div>
+          <label for="gas-concepto">Descripción del gasto</label>
+          <input type="text" id="gas-concepto" placeholder="Ej: Rollo filamento PLA blanco" />
+        </div>
+        <div>
+          <label for="gas-categoria">Categoría</label>
+          <select id="gas-categoria">
+            <option value="Filamento">Filamento / Resina</option>
+            <option value="Pintura y pinceles">Pintura y pinceles</option>
+            <option value="Empaques y envíos">Empaques y envíos</option>
+            <option value="Repuestos / Luz">Repuestos / Luz</option>
+            <option value="Otro">Otro</option>
+          </select>
+        </div>
+        <div>
+          <label for="gas-monto">Valor (COP)</label>
+          <input type="number" id="gas-monto" placeholder="65000" min="0" step="100" />
+        </div>
+        <div>
+          <label for="gas-origen">¿De dónde salió la plata?</label>
+          <select id="gas-origen">
+            <option value="Caja">💵 De la Caja (Efectivo)</option>
+            <option value="Andrea">👤 Bolsillo de Andrea (+Deuda)</option>
+            <option value="Nico">👤 Bolsillo de Nico (+Deuda)</option>
+            <option value="Mariana">👤 Bolsillo de Mariana (+Deuda)</option>
+          </select>
+        </div>
+        <div>
+          <button class="btn btn-primary btn-block" id="btn-registrar-gasto">+ Guardar</button>
+        </div>
+      </div>
+      <p class="helper-note">
+        * Si el gasto sale de <strong>Caja</strong>, se descuenta del dinero disponible en efectivo. Si lo paga un <strong>Socio</strong>, no toca la Caja y se suma automáticamente a su deuda de insumos (Etapa 1).
+      </p>
+    </div>
+
+    <div class="card">
+      <h2>Historial de Gastos y Aportes de Socios</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              <th>Concepto</th>
+              <th>Categoría</th>
+              <th>Pagado por</th>
+              <th class="num">Valor</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="tabla-gastos"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div class="toast" id="toast">Listo</div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
