@@ -1,0 +1,9 @@
+Ini, TOML
+[build]
+  command = "true"
+  publish = "."
+
+[[redirects]]
+  from = "/"
+  to = "/calculadora.html"
+  status = 200
