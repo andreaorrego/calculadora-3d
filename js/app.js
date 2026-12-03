@@ -274,7 +274,8 @@ function initEventListeners() {
         nombre: document.getElementById("inv-nombre").value.trim(),
         cantidad: Number(document.getElementById("inv-cantidad").value),
         unidad: document.getElementById("inv-unidad").value,
-        minimo: Number(document.getElementById("inv-minimo").value || 0)
+        minimo: Number(document.getElementById("inv-minimo").value || 0),
+        color_hex: document.getElementById("inv-color").value
       };
       state.inventario.push(nuevo);
       renderInventario(state.inventario, filtroInv.value, manejarAjusteStock);

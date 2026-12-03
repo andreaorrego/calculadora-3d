@@ -240,8 +240,15 @@
     </div>
   </section>
 
-  <!-- PESTAÑA 4: INVENTARIO -->
+<!-- PESTAÑA 4: INVENTARIO -->
 <section id="tab-inventario" class="tab-content">
+  <!-- 1. MUESTRARIO RÁPIDO ARRIBA DEL TODO -->
+  <div class="card">
+    <h3>🎨 Colores de Filamento Disponibles</h3>
+    <div id="grid-colores-filamento" class="colores-grid"></div>
+  </div>
+
+  <!-- 2. FORMULARIO PARA REGISTRAR / ACTUALIZAR -->
   <div class="card">
     <h3>📦 Registrar / Actualizar Ítem</h3>
     <form id="form-inventario" class="grid-2">
@@ -256,7 +263,10 @@
       </div>
       <div>
         <label>Nombre / Color / Referencia</label>
-        <input type="text" id="inv-nombre" placeholder="Ej: PLA Blanco, Bandeja Ovalada" required />
+        <div class="flex-gap">
+          <input type="color" id="inv-color" value="#ffffff" title="Elige el color del filamento" style="width: 48px; padding: 2px; cursor: pointer;" />
+          <input type="text" id="inv-nombre" placeholder="Ej: PLA Blanco, Bandeja Ovalada" required />
+        </div>
       </div>
       <div>
         <label>Cantidad Actual</label>
@@ -277,6 +287,7 @@
     </form>
   </div>
 
+  <!-- 3. LISTA DETALLADA DE STOCK -->
   <div class="card">
     <div class="flex-between">
       <h3>📋 Stock Actual</h3>

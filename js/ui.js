@@ -216,6 +216,25 @@ export function renderDashboard(ventas, gastos) {
 export function renderInventario(items = [], filtro = "TODOS", onAjustar) {
     const contenedor = document.getElementById("lista-inventario");
     if (!contenedor) return;
+
+    const gridColores = document.getElementById("grid-colores-filamento");
+    if (gridColores) {
+    const filamentos = items.filter(i => i.categoria === "Filamento");
+    gridColores.innerHTML = filamentos.length
+        ? filamentos.map(f => {
+            const bajo = Number(f.cantidad) <= Number(f.minimo);
+            return `
+            <div class="color-chip" style="${bajo ? "border-color: var(--danger);" : ""}">
+                <span class="color-dot" style="background: ${f.color_hex || "#cccccc"};"></span>
+                <div>
+                <div style="font-weight:700; font-size:0.85rem;">${f.nombre}</div>
+                <div class="subtitle" style="font-size:0.75rem;">${f.cantidad} ${f.unidad} ${bajo ? "⚠️" : ""}</div>
+                </div>
+            </div>
+            `;
+        }).join("")
+        : `<p class="subtitle">Aún no hay filamentos registrados.</p>`;
+    }
   
     const filtrados = filtro === "TODOS"
       ? items
