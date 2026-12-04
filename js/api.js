@@ -18,6 +18,7 @@ export async function fetchAllData() {
     ventas: dataVentas.ventas || [],
     inventario: dataVentas.inventario || [],
     pedidos: dataVentas.pedidos || [],
+    cronograma: dataVentas.cronograma || [],
     gastos: (dataGastos.gastos || []).map((g, i) => ({
       id: g.id || "g_" + i,
       fecha: g.fecha || "",
@@ -58,5 +59,14 @@ export async function guardarPedido(payload) {
     mode: "no-cors",
     headers: { "Content-Type": "text/plain;charset=utf-8" },
     body: JSON.stringify({ action: "pedidos", ...payload })
+  });
+}
+
+export async function guardarCronograma(payload) {
+  await fetch(CONFIG.SHEETS_URL, {
+    method: "POST",
+    mode: "no-cors",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ action: "cronograma", ...payload })
   });
 }

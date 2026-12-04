@@ -5,7 +5,8 @@ import {
   addRowToSheet,
   deleteRowFromSheet,
   guardarItemInventario,
-  guardarPedido
+  guardarPedido,
+  guardarCronograma
 } from "./api.js";
 import {
   setStatus,
@@ -16,8 +17,25 @@ import {
   renderPreviewPedido,
   renderDashboard,
   renderInventario,
-  renderPedidos
+  renderPedidos,
+  renderOpcionesPiezasPedido,
+  renderCronograma,
+  renderPiezasPedidoCronograma,
+  normalizarFechaInput,
+  parsearDetallePedido
 } from "./ui.js";
+import {
+  obtenerLunesSemana,
+  sumarDiasISO,
+  normalizarFechaISO,
+  normalizarHoraInput,
+  fechaLocalAISO,
+  calcularFinImpresion,
+  detectarSolapamientos,
+  formatearDuracion,
+  extraerPiezasDePedido,
+  extraerPiezasDeTituloCrono
+} from "./cronograma.js";
 
 const state = {
   catalogo: [],
@@ -25,8 +43,49 @@ const state = {
   gastos: [],
   pedidoActual: [],
   inventario: [],
-  pedidos: []
+  pedidos: [],
+  cronograma: [],
+  semanaCronograma: obtenerLunesSemana(new Date()),
+  piezasSeleccionadasPedido: new Map(),
+  editandoPedidoId: null,
+  editandoCronoId: null,
+  cronoScrollInicialHecho: false
 };
+
+function abrirModal(modalId) {
+  const modal = document.getElementById(modalId);
+  if (modal) modal.classList.remove("hidden");
+}
+
+function cerrarModal(modalId) {
+  const modal = document.getElementById(modalId);
+  if (modal) modal.classList.add("hidden");
+  if (modalId === "modal-pedido") {
+    cerrarDropdownPiezas();
+    state.editandoPedidoId = null;
+  }
+  if (modalId === "modal-cronograma") {
+    state.editandoCronoId = null;
+  }
+}
+
+function abrirDropdownPiezas() {
+  const dropdown = document.getElementById("ped-piezas-dropdown");
+  const opciones = document.getElementById("ped-opciones-piezas");
+  const toggle = document.getElementById("btn-toggle-piezas");
+  if (opciones) opciones.classList.remove("hidden");
+  if (dropdown) dropdown.classList.add("is-open");
+  if (toggle) toggle.setAttribute("aria-expanded", "true");
+}
+
+function cerrarDropdownPiezas() {
+  const dropdown = document.getElementById("ped-piezas-dropdown");
+  const opciones = document.getElementById("ped-opciones-piezas");
+  const toggle = document.getElementById("btn-toggle-piezas");
+  if (opciones) opciones.classList.add("hidden");
+  if (dropdown) dropdown.classList.remove("is-open");
+  if (toggle) toggle.setAttribute("aria-expanded", "false");
+}
 
 async function sincronizar() {
   setStatus("Sincronizando datos con Google Sheets...");
@@ -37,13 +96,31 @@ async function sincronizar() {
     state.gastos = data.gastos;
     state.inventario = data.inventario || [];
     state.pedidos = data.pedidos || [];
+    state.cronograma = data.cronograma || [];
+
+    const filtroInvActual = document.getElementById("filtro-inv")?.value || "TODOS";
+    const filtroPedidosActual = document.getElementById("filtro-pedidos")?.value || "PENDIENTES";
 
     renderCatalogo(state.catalogo);
     renderGastos(state.gastos);
     renderDashboard(state.ventas, state.gastos);
     renderPreviewPedido(state.pedidoActual, state.ventas, state.gastos);
-    renderInventario(state.inventario, "TODOS", manejarAjusteStock);
-    renderPedidos(state.pedidos, "PENDIENTES", manejarCambioEstadoPedido);
+    renderInventario(state.inventario, filtroInvActual, manejarAjusteStock);
+    renderPedidos(state.pedidos, filtroPedidosActual, manejarCambioEstadoPedido, abrirModalEditarPedido);
+    renderizarVistaCronograma();
+
+    const modalPedido = document.getElementById("modal-pedido");
+    if (modalPedido && !modalPedido.classList.contains("hidden")) {
+      const buscar = document.getElementById("ped-buscar-piezas")?.value || "";
+      renderOpcionesPiezasPedido(
+        state.catalogo,
+        state.inventario,
+        state.piezasSeleccionadasPedido,
+        buscar,
+        actualizarTotalSugeridoPedido
+      );
+    }
+
     setStatus("");
   } catch (err) {
     if (err.message === "MISSING_URL") {
@@ -250,13 +327,39 @@ function copiarResumen() {
   showToast("Resumen copiado al portapapeles");
 }
 
-async function manejarAjusteStock(id, delta) {
+async function manejarAjusteStock(id, nuevaCantidad) {
   const item = state.inventario.find((i) => String(i.id) === String(id));
   if (!item) return;
   const filtroActual = document.getElementById("filtro-inv")?.value || "TODOS";
-  item.cantidad = Math.max(0, Number(item.cantidad) + delta);
+  item.cantidad = Math.max(0, Number(nuevaCantidad));
   renderInventario(state.inventario, filtroActual, manejarAjusteStock);
+  showToast("Stock actualizado");
   await guardarItemInventario({ tipo: "ajustar", id: item.id, cantidad: item.cantidad });
+}
+
+let ultimoTotalSugeridoPedido = null;
+
+function actualizarTotalSugeridoPedido() {
+  const inputTotal = document.getElementById("ped-total");
+  if (!inputTotal) return;
+
+  const suma = Array.from(state.piezasSeleccionadasPedido.values()).reduce(
+    (acc, p) => acc + (Number(p.sugerido) || 0) * p.cantidad,
+    0
+  );
+
+  if (state.piezasSeleccionadasPedido.size === 0) {
+    if (ultimoTotalSugeridoPedido !== null && Number(inputTotal.value) === ultimoTotalSugeridoPedido) {
+      inputTotal.value = "";
+    }
+    ultimoTotalSugeridoPedido = null;
+    return;
+  }
+
+  if (suma > 0) {
+    inputTotal.value = Math.round(suma);
+    ultimoTotalSugeridoPedido = Math.round(suma);
+  }
 }
 
 async function manejarCambioEstadoPedido(id, nuevoEstado) {
@@ -264,8 +367,286 @@ async function manejarCambioEstadoPedido(id, nuevoEstado) {
   if (!pedido) return;
   const filtroActual = document.getElementById("filtro-pedidos")?.value || "PENDIENTES";
   pedido.estado = nuevoEstado;
-  renderPedidos(state.pedidos, filtroActual, manejarCambioEstadoPedido);
+  renderPedidos(state.pedidos, filtroActual, manejarCambioEstadoPedido, abrirModalEditarPedido);
   await guardarPedido({ tipo: "estado", id: pedido.id, estado: nuevoEstado });
+}
+
+function abrirModalNuevoPedido() {
+  const formPedidos = document.getElementById("form-pedidos");
+  if (!formPedidos) return;
+
+  state.editandoPedidoId = null;
+  formPedidos.reset();
+  state.piezasSeleccionadasPedido.clear();
+  ultimoTotalSugeridoPedido = null;
+
+  const inputBuscar = document.getElementById("ped-buscar-piezas");
+  if (inputBuscar) inputBuscar.value = "";
+
+  const refBox = document.getElementById("ped-referencia-anterior");
+  if (refBox) {
+    refBox.textContent = "";
+    refBox.classList.add("hidden");
+  }
+
+  const titulo = document.getElementById("modal-ped-titulo");
+  const btnSubmit = document.getElementById("btn-submit-pedido");
+  if (titulo) titulo.textContent = "🗓️ Nuevo Pedido Pendiente";
+  if (btnSubmit) btnSubmit.textContent = "Agendar Pedido";
+
+  cerrarDropdownPiezas();
+  renderOpcionesPiezasPedido(
+    state.catalogo,
+    state.inventario,
+    state.piezasSeleccionadasPedido,
+    "",
+    actualizarTotalSugeridoPedido
+  );
+  abrirModal("modal-pedido");
+  document.getElementById("ped-cliente")?.focus();
+}
+
+function abrirModalEditarPedido(id) {
+  const pedido = state.pedidos.find((p) => String(p.id) === String(id));
+  const formPedidos = document.getElementById("form-pedidos");
+  if (!pedido || !formPedidos) return;
+
+  state.editandoPedidoId = pedido.id;
+  formPedidos.reset();
+  state.piezasSeleccionadasPedido.clear();
+  ultimoTotalSugeridoPedido = null;
+
+  document.getElementById("ped-cliente").value = pedido.cliente || "";
+  document.getElementById("ped-entrega").value = normalizarFechaInput(pedido.fecha_entrega);
+  document.getElementById("ped-total").value = pedido.total ?? "";
+  document.getElementById("ped-abono").value = pedido.abono ?? 0;
+
+  const { seleccionadas, notas } = parsearDetallePedido(
+    pedido.detalle_pedido,
+    state.catalogo,
+    state.inventario
+  );
+  seleccionadas.forEach((val, key) => state.piezasSeleccionadasPedido.set(key, val));
+  const inputNotas = document.getElementById("ped-notas");
+  if (inputNotas) inputNotas.value = notas;
+
+  const refBox = document.getElementById("ped-referencia-anterior");
+  if (refBox) {
+    const detalleActual = String(pedido.detalle_pedido || "").trim();
+    if (detalleActual) {
+      refBox.textContent = `Detalle actual: ${detalleActual}`;
+      refBox.classList.remove("hidden");
+    } else {
+      refBox.textContent = "";
+      refBox.classList.add("hidden");
+    }
+  }
+
+  const inputBuscar = document.getElementById("ped-buscar-piezas");
+  if (inputBuscar) inputBuscar.value = "";
+
+  const titulo = document.getElementById("modal-ped-titulo");
+  const btnSubmit = document.getElementById("btn-submit-pedido");
+  if (titulo) titulo.textContent = "✏️ Editar Pedido";
+  if (btnSubmit) btnSubmit.textContent = "Guardar Cambios";
+
+  cerrarDropdownPiezas();
+  renderOpcionesPiezasPedido(
+    state.catalogo,
+    state.inventario,
+    state.piezasSeleccionadasPedido,
+    "",
+    actualizarTotalSugeridoPedido
+  );
+  abrirModal("modal-pedido");
+  document.getElementById("ped-cliente")?.focus();
+}
+
+let ultimoTituloCronoAuto = "";
+
+function manejarSeleccionPiezasCronograma(pedido, piezasMarcadas) {
+  const tituloInput = document.getElementById("crono-titulo");
+  if (!tituloInput || !pedido) return;
+
+  const textoPiezas = piezasMarcadas
+    .map((p) => `${p.cantidad}x ${p.nombre}`)
+    .join(" + ");
+
+  if (piezasMarcadas.length > 0) {
+    const sugerido = `${pedido.cliente}: ${textoPiezas}`;
+    tituloInput.value = sugerido;
+    ultimoTituloCronoAuto = sugerido;
+  } else if (tituloInput.value.trim() === ultimoTituloCronoAuto) {
+    tituloInput.value = "";
+    ultimoTituloCronoAuto = "";
+  }
+}
+
+function actualizarSelectorPiezasPedidoCrono(pedidoId, seleccionInicial = new Map()) {
+  const pedido = pedidoId
+    ? state.pedidos.find((p) => String(p.id) === String(pedidoId))
+    : null;
+
+  renderPiezasPedidoCronograma(
+    pedido,
+    state.cronograma,
+    state.editandoCronoId,
+    seleccionInicial,
+    (marcadas) => manejarSeleccionPiezasCronograma(pedido, marcadas)
+  );
+}
+
+function renderizarVistaCronograma() {
+  const filtroEstado = document.getElementById("filtro-cronograma")?.value || "TODOS";
+  renderCronograma(
+    state.cronograma,
+    state.semanaCronograma,
+    filtroEstado,
+    state.inventario,
+    {
+      onEditar: abrirModalEditarCronograma,
+      onClickCelda: (fecha, hora) => abrirModalNuevoCronograma(fecha, hora)
+    }
+  );
+}
+
+function poblarSelectsCronograma(pedidoIdActual = "", filamentoActual = "") {
+  const selPedido = document.getElementById("crono-pedido");
+  const selFilamento = document.getElementById("crono-filamento");
+
+  if (selPedido) {
+    const activos = state.pedidos.filter(
+      (p) => p.estado !== "Entregado" || String(p.id) === String(pedidoIdActual)
+    );
+    const opcionesPed = activos.map((p) => {
+      const f = normalizarFechaInput(p.fecha_entrega) || p.fecha_entrega;
+      return `<option value="${String(p.id).replace(/"/g, "&quot;")}">${p.cliente} — ${p.detalle_pedido} (${f})</option>`;
+    });
+    selPedido.innerHTML =
+      `<option value="">— Sin pedido vinculado (stock / prueba) —</option>` +
+      opcionesPed.join("");
+    selPedido.value = pedidoIdActual ? String(pedidoIdActual) : "";
+  }
+
+  if (selFilamento) {
+    const filamentos = state.inventario.filter((i) => i.categoria === "Filamento");
+    const nombres = filamentos.map((f) => String(f.nombre || "").trim()).filter(Boolean);
+    if (filamentoActual && !nombres.includes(filamentoActual)) {
+      nombres.push(filamentoActual);
+    }
+    const opcionesFil = nombres.map(
+      (n) => `<option value="${n.replace(/"/g, "&quot;")}">${n}</option>`
+    );
+    selFilamento.innerHTML =
+      `<option value="">— Sin especificar —</option>` + opcionesFil.join("");
+    selFilamento.value = filamentoActual || "";
+  }
+}
+
+function actualizarPreviewCronograma() {
+  const fecha = document.getElementById("crono-fecha")?.value || "";
+  const horaInicio = document.getElementById("crono-hora-inicio")?.value || "";
+  const horas = Math.max(0, parseInt(document.getElementById("crono-horas")?.value, 10) || 0);
+  const minutos = Math.max(0, parseInt(document.getElementById("crono-minutos")?.value, 10) || 0);
+  const estado = document.getElementById("crono-estado")?.value || "Programado";
+  const duracionMin = horas * 60 + minutos;
+
+  const previewEl = document.getElementById("crono-fin-preview");
+  const alertaEl = document.getElementById("crono-alerta-choque");
+
+  if (previewEl) {
+    if (duracionMin <= 0) {
+      previewEl.textContent = "La duración debe ser mayor a 0 min";
+    } else {
+      const fin = calcularFinImpresion(fecha, horaInicio, duracionMin);
+      previewEl.textContent = `${fin.etiqueta} (${formatearDuracion(duracionMin)})`;
+    }
+  }
+
+  if (alertaEl) {
+    const choques = detectarSolapamientos(
+      { fecha, hora_inicio: horaInicio, duracion_min: duracionMin, estado },
+      state.cronograma,
+      state.editandoCronoId
+    );
+    if (choques.length > 0) {
+      const resumenChoques = choques
+        .map((c) => `"${c.titulo}" (${normalizarFechaISO(c.fecha)} ${normalizarHoraInput(c.hora_inicio)}, ${formatearDuracion(c.duracion_min)})`)
+        .join(", ");
+      alertaEl.textContent = `⚠️ Se cruza en la Bambu Lab A1 con: ${resumenChoques}`;
+      alertaEl.classList.remove("hidden");
+    } else {
+      alertaEl.textContent = "";
+      alertaEl.classList.add("hidden");
+    }
+  }
+}
+
+function abrirModalNuevoCronograma(fechaDefault = "", horaDefault = "") {
+  const form = document.getElementById("form-cronograma");
+  if (!form) return;
+
+  state.editandoCronoId = null;
+  ultimoTituloCronoAuto = "";
+  form.reset();
+
+  const ahora = new Date();
+  const proxHora = (ahora.getHours() + 1) % 24;
+  const fechaInicial = normalizarFechaISO(fechaDefault) || fechaLocalAISO(ahora);
+  const horaInicial =
+    normalizarHoraInput(horaDefault) || `${String(proxHora).padStart(2, "0")}:00`;
+
+  poblarSelectsCronograma("", "");
+  actualizarSelectorPiezasPedidoCrono("");
+
+  document.getElementById("crono-fecha").value = fechaInicial;
+  document.getElementById("crono-hora-inicio").value = horaInicial;
+  document.getElementById("crono-horas").value = 2;
+  document.getElementById("crono-minutos").value = 0;
+  document.getElementById("crono-estado").value = "Programado";
+
+  document.getElementById("modal-crono-titulo").textContent = "🖨️ Agendar Impresión";
+  document.getElementById("btn-submit-crono").textContent = "Agendar Impresión";
+  document.getElementById("btn-eliminar-crono")?.classList.add("hidden");
+
+  actualizarPreviewCronograma();
+  abrirModal("modal-cronograma");
+  document.getElementById("crono-titulo")?.focus();
+}
+
+function abrirModalEditarCronograma(id) {
+  const item = state.cronograma.find((c) => String(c.id) === String(id));
+  const form = document.getElementById("form-cronograma");
+  if (!item || !form) return;
+
+  state.editandoCronoId = item.id;
+  ultimoTituloCronoAuto = "";
+  form.reset();
+
+  poblarSelectsCronograma(item.pedido_id || "", item.filamento || "");
+  const selInicialPiezas = item.pedido_id
+    ? extraerPiezasDeTituloCrono(item.titulo)
+    : new Map();
+  actualizarSelectorPiezasPedidoCrono(item.pedido_id || "", selInicialPiezas);
+
+  const dur = Math.max(0, Math.round(Number(item.duracion_min) || 0));
+  document.getElementById("crono-titulo").value = item.titulo || "";
+  document.getElementById("crono-fecha").value = normalizarFechaISO(item.fecha);
+  document.getElementById("crono-hora-inicio").value = normalizarHoraInput(item.hora_inicio);
+  document.getElementById("crono-horas").value = Math.floor(dur / 60);
+  document.getElementById("crono-minutos").value = dur % 60;
+  document.getElementById("crono-gramos").value = item.gramos ? Number(item.gramos) : "";
+  document.getElementById("crono-responsable").value = item.responsable || "";
+  document.getElementById("crono-estado").value = item.estado || "Programado";
+  document.getElementById("crono-notas").value = item.notas || "";
+
+  document.getElementById("modal-crono-titulo").textContent = "✏️ Editar Impresión";
+  document.getElementById("btn-submit-crono").textContent = "Guardar Cambios";
+  document.getElementById("btn-eliminar-crono")?.classList.remove("hidden");
+
+  actualizarPreviewCronograma();
+  abrirModal("modal-cronograma");
+  document.getElementById("crono-titulo")?.focus();
 }
 
 function initEventListeners() {
@@ -290,6 +671,18 @@ function initEventListeners() {
       document.querySelectorAll(".tab-btn").forEach((el) => el.classList.remove("active"));
       document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
       btn.classList.add("active");
+
+      if (btn.dataset.tab === "cronograma") {
+        renderizarVistaCronograma();
+        if (!state.cronoScrollInicialHecho) {
+          const wrap = document.getElementById("crono-scroll-wrap");
+          if (wrap) {
+            const horaFocus = Math.max(0, new Date().getHours() - 2);
+            wrap.scrollTop = Math.min(336, horaFocus * 48);
+          }
+          state.cronoScrollInicialHecho = true;
+        }
+      }
     });
   });
 
@@ -307,9 +700,40 @@ function initEventListeners() {
     }
   });
 
+  // --- EVENTOS MODALES ---
+  document.querySelectorAll("[data-close-modal]").forEach((btn) => {
+    btn.addEventListener("click", () => cerrarModal(btn.dataset.closeModal));
+  });
+
+  document.querySelectorAll(".modal-overlay").forEach((overlay) => {
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay) cerrarModal(overlay.id);
+    });
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      const opcionesPiezas = document.getElementById("ped-opciones-piezas");
+      if (opcionesPiezas && !opcionesPiezas.classList.contains("hidden")) {
+        cerrarDropdownPiezas();
+        return;
+      }
+      document.querySelectorAll(".modal-overlay:not(.hidden)").forEach((m) => cerrarModal(m.id));
+    }
+  });
+
   // --- EVENTOS INVENTARIO ---
   const formInv = document.getElementById("form-inventario");
   const filtroInv = document.getElementById("filtro-inv");
+  const btnAbrirModalInv = document.getElementById("btn-abrir-modal-inv");
+
+  if (btnAbrirModalInv && formInv) {
+    btnAbrirModalInv.addEventListener("click", () => {
+      formInv.reset();
+      abrirModal("modal-inventario");
+      document.getElementById("inv-nombre")?.focus();
+    });
+  }
 
   if (formInv) {
     formInv.addEventListener("submit", async (e) => {
@@ -324,8 +748,10 @@ function initEventListeners() {
         color_hex: document.getElementById("inv-color").value
       };
       state.inventario.push(nuevo);
-      renderInventario(state.inventario, filtroInv.value, manejarAjusteStock);
+      renderInventario(state.inventario, filtroInv?.value || "TODOS", manejarAjusteStock);
       formInv.reset();
+      cerrarModal("modal-inventario");
+      showToast("Ítem guardado en inventario");
       await guardarItemInventario({ tipo: "nuevo", item: nuevo });
     });
   }
@@ -339,30 +765,260 @@ function initEventListeners() {
   // --- EVENTOS PEDIDOS ---
   const formPedidos = document.getElementById("form-pedidos");
   const filtroPedidos = document.getElementById("filtro-pedidos");
+  const btnAbrirModalPedido = document.getElementById("btn-abrir-modal-pedido");
+  const inputBuscarPiezas = document.getElementById("ped-buscar-piezas");
+  const dropdownPiezas = document.getElementById("ped-piezas-dropdown");
+  const btnTogglePiezas = document.getElementById("btn-toggle-piezas");
+  const opcionesPiezasCont = document.getElementById("ped-opciones-piezas");
+
+  if (btnAbrirModalPedido && formPedidos) {
+    btnAbrirModalPedido.addEventListener("click", abrirModalNuevoPedido);
+  }
+
+  if (inputBuscarPiezas) {
+    inputBuscarPiezas.addEventListener("focus", abrirDropdownPiezas);
+    inputBuscarPiezas.addEventListener("click", abrirDropdownPiezas);
+    inputBuscarPiezas.addEventListener("input", (e) => {
+      abrirDropdownPiezas();
+      renderOpcionesPiezasPedido(
+        state.catalogo,
+        state.inventario,
+        state.piezasSeleccionadasPedido,
+        e.target.value,
+        actualizarTotalSugeridoPedido
+      );
+    });
+  }
+
+  if (btnTogglePiezas) {
+    btnTogglePiezas.addEventListener("click", () => {
+      if (opcionesPiezasCont && opcionesPiezasCont.classList.contains("hidden")) {
+        abrirDropdownPiezas();
+        inputBuscarPiezas?.focus();
+      } else {
+        cerrarDropdownPiezas();
+      }
+    });
+  }
+
+  document.addEventListener("click", (e) => {
+    if (
+      dropdownPiezas &&
+      opcionesPiezasCont &&
+      !opcionesPiezasCont.classList.contains("hidden") &&
+      !dropdownPiezas.contains(e.target)
+    ) {
+      cerrarDropdownPiezas();
+    }
+  });
 
   if (formPedidos) {
     formPedidos.addEventListener("submit", async (e) => {
       e.preventDefault();
+      const partes = Array.from(state.piezasSeleccionadasPedido.values()).map(
+        (p) => `${p.cantidad}x ${p.nombre}`
+      );
+      const notas = document.getElementById("ped-notas")?.value.trim() || "";
+      let detallePedido = partes.join(" + ");
+      if (notas) {
+        detallePedido = detallePedido ? `${detallePedido} — ${notas}` : notas;
+      }
+
+      if (!detallePedido) {
+        alert("Selecciona al menos una pieza o escribe una especificación.");
+        inputBuscarPiezas?.focus();
+        return;
+      }
+
+      if (state.editandoPedidoId !== null) {
+        const pedido = state.pedidos.find((p) => String(p.id) === String(state.editandoPedidoId));
+        if (!pedido) return;
+
+        pedido.fecha_entrega = document.getElementById("ped-entrega").value;
+        pedido.cliente = document.getElementById("ped-cliente").value.trim();
+        pedido.detalle_pedido = detallePedido;
+        pedido.total = Number(document.getElementById("ped-total").value);
+        pedido.abono = Number(document.getElementById("ped-abono").value || 0);
+
+        renderPedidos(
+          state.pedidos,
+          filtroPedidos?.value || "PENDIENTES",
+          manejarCambioEstadoPedido,
+          abrirModalEditarPedido
+        );
+        formPedidos.reset();
+        state.piezasSeleccionadasPedido.clear();
+        ultimoTotalSugeridoPedido = null;
+        cerrarModal("modal-pedido");
+        showToast("Pedido actualizado");
+        await guardarPedido({ tipo: "editar", pedido });
+        return;
+      }
+
       const nuevoPedido = {
         id: Date.now().toString(),
         fecha_pedido: new Date().toISOString().split("T")[0],
         fecha_entrega: document.getElementById("ped-entrega").value,
         cliente: document.getElementById("ped-cliente").value.trim(),
-        detalle_pedido: document.getElementById("ped-detalle").value.trim(),
+        detalle_pedido: detallePedido,
         total: Number(document.getElementById("ped-total").value),
         abono: Number(document.getElementById("ped-abono").value || 0),
         estado: "Por imprimir"
       };
       state.pedidos.push(nuevoPedido);
-      renderPedidos(state.pedidos, filtroPedidos.value, manejarCambioEstadoPedido);
+      renderPedidos(
+        state.pedidos,
+        filtroPedidos?.value || "PENDIENTES",
+        manejarCambioEstadoPedido,
+        abrirModalEditarPedido
+      );
       formPedidos.reset();
+      state.piezasSeleccionadasPedido.clear();
+      ultimoTotalSugeridoPedido = null;
+      cerrarModal("modal-pedido");
+      showToast("Pedido agendado");
       await guardarPedido({ tipo: "nuevo", pedido: nuevoPedido });
     });
   }
 
   if (filtroPedidos) {
     filtroPedidos.addEventListener("change", () => {
-      renderPedidos(state.pedidos, filtroPedidos.value, manejarCambioEstadoPedido);
+      renderPedidos(state.pedidos, filtroPedidos.value, manejarCambioEstadoPedido, abrirModalEditarPedido);
+    });
+  }
+
+  // --- EVENTOS CRONOGRAMA ---
+  document.getElementById("btn-crono-prev")?.addEventListener("click", () => {
+    const lunesISO = fechaLocalAISO(state.semanaCronograma);
+    state.semanaCronograma = obtenerLunesSemana(sumarDiasISO(lunesISO, -7));
+    renderizarVistaCronograma();
+  });
+
+  document.getElementById("btn-crono-hoy")?.addEventListener("click", () => {
+    state.semanaCronograma = obtenerLunesSemana(new Date());
+    renderizarVistaCronograma();
+  });
+
+  document.getElementById("btn-crono-next")?.addEventListener("click", () => {
+    const lunesISO = fechaLocalAISO(state.semanaCronograma);
+    state.semanaCronograma = obtenerLunesSemana(sumarDiasISO(lunesISO, 7));
+    renderizarVistaCronograma();
+  });
+
+  document.getElementById("filtro-cronograma")?.addEventListener("change", renderizarVistaCronograma);
+
+  document.getElementById("btn-abrir-modal-crono")?.addEventListener("click", () => {
+    abrirModalNuevoCronograma();
+  });
+
+  document.getElementById("crono-pedido")?.addEventListener("change", (e) => {
+    const pedidoId = e.target.value;
+    const tituloInput = document.getElementById("crono-titulo");
+
+    if (!pedidoId) {
+      actualizarSelectorPiezasPedidoCrono("");
+      if (tituloInput && tituloInput.value.trim() === ultimoTituloCronoAuto) {
+        tituloInput.value = "";
+        ultimoTituloCronoAuto = "";
+      }
+      return;
+    }
+
+    const p = state.pedidos.find((ped) => String(ped.id) === String(pedidoId));
+    if (!p) {
+      actualizarSelectorPiezasPedidoCrono("");
+      return;
+    }
+
+    const { piezas } = extraerPiezasDePedido(p.detalle_pedido);
+    if (piezas.length === 0) {
+      actualizarSelectorPiezasPedidoCrono(pedidoId);
+      if (tituloInput) {
+        const actual = tituloInput.value.trim();
+        if (!actual || actual === ultimoTituloCronoAuto) {
+          const sugerido = `${p.cliente}: ${p.detalle_pedido}`;
+          tituloInput.value = sugerido;
+          ultimoTituloCronoAuto = sugerido;
+        }
+      }
+      return;
+    }
+
+    if (tituloInput && tituloInput.value.trim() === ultimoTituloCronoAuto) {
+      tituloInput.value = "";
+      ultimoTituloCronoAuto = "";
+    }
+    actualizarSelectorPiezasPedidoCrono(pedidoId);
+  });
+
+  ["crono-fecha", "crono-hora-inicio", "crono-horas", "crono-minutos", "crono-estado"].forEach((elId) => {
+    const el = document.getElementById(elId);
+    if (el) {
+      el.addEventListener("input", actualizarPreviewCronograma);
+      el.addEventListener("change", actualizarPreviewCronograma);
+    }
+  });
+
+  document.getElementById("btn-eliminar-crono")?.addEventListener("click", async () => {
+    if (state.editandoCronoId === null) return;
+    if (!confirm("¿Eliminar esta impresión del cronograma?")) return;
+    const id = state.editandoCronoId;
+    state.cronograma = state.cronograma.filter((c) => String(c.id) !== String(id));
+    renderizarVistaCronograma();
+    cerrarModal("modal-cronograma");
+    showToast("Impresión eliminada");
+    await guardarCronograma({ tipo: "eliminar", id });
+  });
+
+  const formCrono = document.getElementById("form-cronograma");
+  if (formCrono) {
+    formCrono.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const horas = Math.max(0, parseInt(document.getElementById("crono-horas").value, 10) || 0);
+      const minutos = Math.max(0, parseInt(document.getElementById("crono-minutos").value, 10) || 0);
+      const duracionMin = horas * 60 + minutos;
+      if (duracionMin <= 0) {
+        alert("La duración debe ser mayor a 0 minutos.");
+        document.getElementById("crono-horas")?.focus();
+        return;
+      }
+
+      const payloadCampos = {
+        fecha: document.getElementById("crono-fecha").value,
+        hora_inicio: document.getElementById("crono-hora-inicio").value,
+        duracion_min: duracionMin,
+        titulo: document.getElementById("crono-titulo").value.trim(),
+        pedido_id: document.getElementById("crono-pedido").value,
+        filamento: document.getElementById("crono-filamento").value,
+        gramos: Number(document.getElementById("crono-gramos").value || 0),
+        responsable: document.getElementById("crono-responsable").value,
+        estado: document.getElementById("crono-estado").value,
+        notas: document.getElementById("crono-notas").value.trim()
+      };
+
+      if (state.editandoCronoId !== null) {
+        const item = state.cronograma.find((c) => String(c.id) === String(state.editandoCronoId));
+        if (!item) return;
+        Object.assign(item, payloadCampos);
+        renderizarVistaCronograma();
+        formCrono.reset();
+        cerrarModal("modal-cronograma");
+        showToast("Cronograma actualizado");
+        await guardarCronograma({ tipo: "editar", item });
+        return;
+      }
+
+      const nuevoItem = {
+        id: Date.now().toString(),
+        ...payloadCampos
+      };
+      state.cronograma.push(nuevoItem);
+      state.semanaCronograma = obtenerLunesSemana(nuevoItem.fecha);
+      renderizarVistaCronograma();
+      formCrono.reset();
+      cerrarModal("modal-cronograma");
+      showToast("Impresión agendada");
+      await guardarCronograma({ tipo: "nuevo", item: nuevoItem });
     });
   }
 }

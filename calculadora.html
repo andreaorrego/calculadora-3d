@@ -21,8 +21,6 @@
   </div>
   
   <div class="container hidden" id="app-container">
-
-<div class="container">
   <header class="header">
     <div>
       <h1>Sistema Sincronizado 3D (Google Sheets)</h1>
@@ -36,6 +34,7 @@
         <button class="tab-btn" data-tab="gastos">3. Gastos y Aportes</button>
         <button class="tab-btn" data-tab="inventario">4. Inventario</button>
         <button class="tab-btn" data-tab="pedidos">5. Pedidos</button>
+        <button class="tab-btn" data-tab="cronograma">6. Cronograma</button>
       </nav>
     </div>
   </header>
@@ -248,12 +247,88 @@
     <div id="grid-colores-filamento" class="colores-grid"></div>
   </div>
 
-  <!-- 2. FORMULARIO PARA REGISTRAR / ACTUALIZAR -->
+  <!-- 2. LISTA DETALLADA DE STOCK -->
   <div class="card">
-    <h3>📦 Registrar / Actualizar Ítem</h3>
+    <div class="flex-between">
+      <h3>📋 Stock Actual</h3>
+      <div class="card-header-actions">
+        <select id="filtro-inv" style="width: auto;">
+          <option value="TODOS">Todas las categorías</option>
+          <option value="Filamento">Filamentos</option>
+          <option value="Pintura / Insumo">Pinturas / Insumos</option>
+          <option value="Empaque">Empaques</option>
+          <option value="Producto Terminado">Productos Terminados</option>
+        </select>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-abrir-modal-inv">+ Registrar / Actualizar Ítem</button>
+      </div>
+    </div>
+    <div id="lista-inventario" class="inv-grid"></div>
+  </div>
+</section>
+
+<!-- PESTAÑA 5: PEDIDOS PENDIENTES -->
+<section id="tab-pedidos" class="tab-content">
+  <div class="card">
+    <div class="flex-between">
+      <h3>⏳ Cola de Producción</h3>
+      <div class="card-header-actions">
+        <select id="filtro-pedidos" style="width: auto;">
+          <option value="PENDIENTES">Todos los pendientes</option>
+          <option value="Por imprimir">🖨️ Por imprimir</option>
+          <option value="En pintura">🎨 En pintura</option>
+          <option value="Listo">✅ Listo para entregar</option>
+        </select>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-abrir-modal-pedido">+ Nuevo Pedido</button>
+      </div>
+    </div>
+    <div id="lista-pedidos" class="pedidos-grid"></div>
+  </div>
+</section>
+
+<!-- PESTAÑA 6: CRONOGRAMA DE IMPRESIÓN -->
+<section id="tab-cronograma" class="tab-content">
+  <div class="card">
+    <div class="flex-between">
+      <div>
+        <h3>🖨️ Cronograma Bambu Lab A1</h3>
+        <div class="subtitle" id="crono-rango-semana">Semana actual</div>
+      </div>
+      <div class="card-header-actions">
+        <div class="crono-nav-group">
+          <button type="button" class="btn btn-outline btn-sm" id="btn-crono-prev" title="Semana anterior">‹</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-crono-hoy">Hoy</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-crono-next" title="Semana siguiente">›</button>
+        </div>
+        <select id="filtro-cronograma" style="width: auto;">
+          <option value="TODOS">Todos los estados</option>
+          <option value="Programado">🕒 Programado</option>
+          <option value="Imprimiendo">🔥 Imprimiendo</option>
+          <option value="Terminado">✅ Terminado</option>
+          <option value="Fallido">⚠️ Fallido</option>
+        </select>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-abrir-modal-crono">+ Agendar Impresión</button>
+      </div>
+    </div>
+
+    <div id="crono-resumen" class="crono-summary"></div>
+
+    <div class="crono-scroll-wrap" id="crono-scroll-wrap">
+      <div id="cronograma-grid"></div>
+    </div>
+  </div>
+</section>
+</div>
+
+<!-- MODAL: REGISTRAR / ACTUALIZAR ÍTEM DE INVENTARIO -->
+<div id="modal-inventario" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-inv-titulo">
+  <div class="modal-card">
+    <div class="modal-header">
+      <h3 id="modal-inv-titulo">📦 Registrar / Actualizar Ítem</h3>
+      <button type="button" class="modal-close" data-close-modal="modal-inventario" aria-label="Cerrar">&times;</button>
+    </div>
     <form id="form-inventario" class="grid-2">
       <div>
-        <label>Categoría</label>
+        <label for="inv-categoria">Categoría</label>
         <select id="inv-categoria" required>
           <option value="Filamento">🧵 Filamento (gramos)</option>
           <option value="Pintura / Insumo">🎨 Pintura / Insumo</option>
@@ -262,18 +337,18 @@
         </select>
       </div>
       <div>
-        <label>Nombre / Color / Referencia</label>
+        <label for="inv-nombre">Nombre / Color / Referencia</label>
         <div class="flex-gap">
           <input type="color" id="inv-color" value="#ffffff" title="Elige el color del filamento" style="width: 48px; padding: 2px; cursor: pointer;" />
           <input type="text" id="inv-nombre" placeholder="Ej: PLA Blanco, Bandeja Ovalada" required />
         </div>
       </div>
       <div>
-        <label>Cantidad Actual</label>
+        <label for="inv-cantidad">Cantidad Actual</label>
         <input type="number" id="inv-cantidad" step="any" min="0" placeholder="Ej: 850" required />
       </div>
       <div>
-        <label>Unidad & Alerta Mínima</label>
+        <label for="inv-unidad">Unidad &amp; Alerta Mínima</label>
         <div class="flex-gap">
           <select id="inv-unidad">
             <option value="g">g (gramos)</option>
@@ -283,68 +358,149 @@
           <input type="number" id="inv-minimo" min="0" value="100" title="Stock mínimo para alerta" />
         </div>
       </div>
-      <button type="submit" class="btn btn-primary btn-block col-span-2">Guardar en Inventario</button>
+      <div class="modal-actions col-span-2">
+        <button type="button" class="btn btn-outline" data-close-modal="modal-inventario">Cancelar</button>
+        <button type="submit" class="btn btn-primary">Guardar en Inventario</button>
+      </div>
     </form>
   </div>
+</div>
 
-  <!-- 3. LISTA DETALLADA DE STOCK -->
-  <div class="card">
-    <div class="flex-between">
-      <h3>📋 Stock Actual</h3>
-      <select id="filtro-inv" style="width: auto;">
-        <option value="TODOS">Todas las categorías</option>
-        <option value="Filamento">Filamentos</option>
-        <option value="Pintura / Insumo">Pinturas / Insumos</option>
-        <option value="Empaque">Empaques</option>
-        <option value="Producto Terminado">Productos Terminados</option>
-      </select>
+<!-- MODAL: NUEVO PEDIDO PENDIENTE -->
+<div id="modal-pedido" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-ped-titulo">
+  <div class="modal-card modal-card-lg">
+    <div class="modal-header">
+      <h3 id="modal-ped-titulo">🗓️ Nuevo Pedido Pendiente</h3>
+      <button type="button" class="modal-close" data-close-modal="modal-pedido" aria-label="Cerrar">&times;</button>
     </div>
-    <div id="lista-inventario" class="inv-list"></div>
-  </div>
-</section>
-
-<!-- PESTAÑA 5: PEDIDOS PENDIENTES -->
-<section id="tab-pedidos" class="tab-content">
-  <div class="card">
-    <h3>🗓️ Nuevo Pedido Pendiente</h3>
     <form id="form-pedidos" class="grid-2">
       <div>
-        <label>Cliente / WhatsApp</label>
+        <label for="ped-cliente">Cliente / WhatsApp</label>
         <input type="text" id="ped-cliente" placeholder="Ej: Laura Gómez" required />
       </div>
       <div>
-        <label>Fecha de Entrega</label>
+        <label for="ped-entrega">Fecha de Entrega</label>
         <input type="date" id="ped-entrega" required />
       </div>
       <div class="col-span-2">
-        <label>Piezas y especificaciones</label>
-        <input type="text" id="ped-detalle" placeholder="Ej: 1 Kit 3 figuras + bandeja ovalada" required />
+        <label for="ped-buscar-piezas">Piezas y especificaciones</label>
+        <div id="ped-referencia-anterior" class="edit-ref-box hidden"></div>
+        <div id="ped-piezas-dropdown" class="searchable-dropdown">
+          <div class="dropdown-input-wrap">
+            <input type="search" id="ped-buscar-piezas" class="search-input" placeholder="🔍 Buscar y seleccionar piezas..." autocomplete="off" />
+            <button type="button" id="btn-toggle-piezas" class="dropdown-toggle" aria-label="Mostrar u ocultar piezas" aria-expanded="false">▾</button>
+          </div>
+          <div id="ped-opciones-piezas" class="checklist-dropdown hidden"></div>
+        </div>
+        <div id="ped-seleccionadas" class="selected-chips hidden"></div>
+        <input type="text" id="ped-notas" class="mt-8" placeholder="Especificaciones adicionales (opcional, ej: color, pintura, empaque)" />
       </div>
       <div>
-        <label>Valor Total ($)</label>
+        <label for="ped-total">Valor Total ($)</label>
         <input type="number" id="ped-total" min="0" placeholder="45000" required />
       </div>
       <div>
-        <label>Abono recibido ($)</label>
+        <label for="ped-abono">Abono recibido ($)</label>
         <input type="number" id="ped-abono" min="0" value="0" />
       </div>
-      <button type="submit" class="btn btn-primary btn-block col-span-2">Agendar Pedido</button>
+      <div class="modal-actions col-span-2">
+        <button type="button" class="btn btn-outline" data-close-modal="modal-pedido">Cancelar</button>
+        <button type="submit" id="btn-submit-pedido" class="btn btn-primary">Agendar Pedido</button>
+      </div>
     </form>
   </div>
+</div>
 
-  <div class="card">
-    <div class="flex-between">
-      <h3>⏳ Cola de Producción</h3>
-      <select id="filtro-pedidos" style="width: auto;">
-        <option value="PENDIENTES">Todos los pendientes</option>
-        <option value="Por imprimir">🖨️ Por imprimir</option>
-        <option value="En pintura">🎨 En pintura</option>
-        <option value="Listo">✅ Listo para entregar</option>
-      </select>
+<!-- MODAL: AGENDAR / EDITAR IMPRESIÓN EN CRONOGRAMA -->
+<div id="modal-cronograma" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-crono-titulo">
+  <div class="modal-card modal-card-lg">
+    <div class="modal-header">
+      <h3 id="modal-crono-titulo">🖨️ Agendar Impresión</h3>
+      <button type="button" class="modal-close" data-close-modal="modal-cronograma" aria-label="Cerrar">&times;</button>
     </div>
-    <div id="lista-pedidos" class="inv-list"></div>
+    <form id="form-cronograma" class="grid-2">
+      <div class="col-span-2">
+        <label for="crono-pedido">Vincular a pedido (opcional)</label>
+        <select id="crono-pedido">
+          <option value="">— Sin pedido vinculado (stock / prueba) —</option>
+        </select>
+      </div>
+      <div id="crono-piezas-pedido-wrap" class="col-span-2 crono-pedido-box hidden">
+        <div class="crono-pedido-box-head">
+          Selecciona qué piezas y cantidad imprimirás en esta tanda:
+        </div>
+        <div id="crono-pedido-desc" class="crono-pedido-desc hidden"></div>
+        <div id="crono-piezas-pedido-list" class="crono-pedido-piezas"></div>
+      </div>
+      <div class="col-span-2">
+        <label for="crono-titulo">Trabajo / Pieza a imprimir</label>
+        <input type="text" id="crono-titulo" placeholder="Ej: Bandeja grande x2 — Laura" required />
+      </div>
+      <div>
+        <label for="crono-fecha">Fecha inicio</label>
+        <input type="date" id="crono-fecha" required />
+      </div>
+      <div>
+        <label for="crono-hora-inicio">Hora inicio</label>
+        <input type="time" id="crono-hora-inicio" required />
+      </div>
+      <div>
+        <label>Duración (Bambu Studio)</label>
+        <div class="flex-gap">
+          <input type="number" id="crono-horas" min="0" max="99" value="2" aria-label="Horas" />
+          <span class="crono-dur-unit">h</span>
+          <input type="number" id="crono-minutos" min="0" max="59" value="0" aria-label="Minutos" />
+          <span class="crono-dur-unit">min</span>
+        </div>
+      </div>
+      <div>
+        <label>Finalización estimada</label>
+        <div id="crono-fin-preview" class="crono-fin-box">—</div>
+      </div>
+      <div class="col-span-2">
+        <div id="crono-alerta-choque" class="crono-warn-box hidden"></div>
+      </div>
+      <div>
+        <label for="crono-filamento">Filamento (opcional)</label>
+        <select id="crono-filamento">
+          <option value="">— Sin especificar —</option>
+        </select>
+      </div>
+      <div>
+        <label for="crono-gramos">Gramos estimados (g)</label>
+        <input type="number" id="crono-gramos" min="0" step="1" placeholder="Ej: 120" />
+      </div>
+      <div>
+        <label for="crono-responsable">Responsable</label>
+        <select id="crono-responsable">
+          <option value="">Sin asignar</option>
+          <option value="Andrea">Andrea</option>
+          <option value="Nico">Nico</option>
+          <option value="Mariana">Mariana</option>
+        </select>
+      </div>
+      <div>
+        <label for="crono-estado">Estado</label>
+        <select id="crono-estado">
+          <option value="Programado">🕒 Programado</option>
+          <option value="Imprimiendo">🔥 Imprimiendo</option>
+          <option value="Terminado">✅ Terminado</option>
+          <option value="Fallido">⚠️ Fallido</option>
+        </select>
+      </div>
+      <div class="col-span-2">
+        <label for="crono-notas">Notas (opcional)</label>
+        <input type="text" id="crono-notas" placeholder="Ej: Placa texturizada, boquilla 0.4, soportes árbol" />
+      </div>
+      <div class="modal-actions modal-actions-split col-span-2">
+        <button type="button" id="btn-eliminar-crono" class="btn btn-danger hidden">🗑️ Eliminar</button>
+        <div class="flex-gap">
+          <button type="button" class="btn btn-outline" data-close-modal="modal-cronograma">Cancelar</button>
+          <button type="submit" id="btn-submit-crono" class="btn btn-primary">Agendar Impresión</button>
+        </div>
+      </div>
+    </form>
   </div>
-</section>
 </div>
 
 <div class="toast" id="toast">Listo</div>
