@@ -298,3 +298,58 @@ export function contarPiezasAgendadasPedido(pedidoId, cronograma = [], excluirCr
 
   return conteo;
 }
+
+export function calcularEstadoAutomatico(item, ahora = new Date()) {
+  const estadoActual = String(item?.estado || "Programado").trim();
+  if (estadoActual === "Fallido" || estadoActual === "Terminado") {
+    return estadoActual;
+  }
+
+  const d = parseFechaLocalISO(item?.fecha);
+  const horaNorm = normalizarHoraInput(item?.hora_inicio);
+  const dur = Math.max(0, Math.round(Number(item?.duracion_min) || 0));
+  if (!d || !horaNorm || dur <= 0) return estadoActual;
+
+  const startMs = d.getTime() + horaAMinutos(horaNorm) * 60000;
+  const endMs = startMs + dur * 60000;
+  const nowMs = ahora instanceof Date ? ahora.getTime() : Number(ahora);
+
+  if (nowMs >= endMs) return "Terminado";
+  if (nowMs >= startMs && estadoActual === "Programado") return "Imprimiendo";
+  return estadoActual;
+}
+
+export function calcularHuecosLibresDia(bloquesDia = [], minGapMin = 15) {
+  const ocupados = (bloquesDia || [])
+    .filter((b) => b && String(b.item?.estado || "").trim() !== "Fallido")
+    .map((b) => ({
+      startMin: Math.max(0, Number(b.startMin) || 0),
+      endMin: Math.min(1440, Number(b.endMin) || 0)
+    }))
+    .filter((b) => b.endMin > b.startMin)
+    .sort((a, b) => a.startMin - b.startMin);
+
+  const huecos = [];
+  let cursor = 0;
+
+  for (const b of ocupados) {
+    if (b.startMin - cursor >= minGapMin) {
+      huecos.push({
+        startMin: cursor,
+        endMin: b.startMin,
+        duracionMin: b.startMin - cursor
+      });
+    }
+    cursor = Math.max(cursor, b.endMin);
+  }
+
+  if (1440 - cursor >= minGapMin) {
+    huecos.push({
+      startMin: cursor,
+      endMin: 1440,
+      duracionMin: 1440 - cursor
+    });
+  }
+
+  return huecos;
+}

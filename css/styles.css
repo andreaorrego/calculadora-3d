@@ -95,6 +95,64 @@
     gap: 14px;
     margin-bottom: 20px;
   }
+
+  .balance-accordion {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    margin-bottom: 18px;
+    overflow: hidden;
+  }
+
+  .balance-summary {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+  }
+
+  .balance-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .balance-summary-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .balance-title {
+    font-weight: 700;
+    font-size: 0.94rem;
+    color: var(--text);
+  }
+
+  .balance-mini-preview {
+    font-size: 0.82rem;
+    color: var(--muted);
+    font-weight: 600;
+  }
+
+  .balance-chevron {
+    color: var(--muted);
+    font-size: 0.95rem;
+    transition: transform 0.18s ease;
+  }
+
+  .balance-accordion[open] .balance-chevron {
+    transform: rotate(180deg);
+  }
+
+  .balance-accordion .kpis {
+    margin: 0;
+    padding: 14px;
+    border-top: 1px solid var(--border);
+  }
   
   .kpi {
     background: var(--card);
@@ -979,7 +1037,33 @@
     flex-shrink: 0;
   }
 
-  /* Cronograma semanal Bambu Lab A1 */
+  /* Cronograma semanal y vista diaria Bambu Lab A1 */
+  .crono-view-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    background: #e2e8f0;
+    padding: 3px;
+    border-radius: 8px;
+  }
+
+  .crono-view-btn {
+    border: none;
+    background: transparent;
+    padding: 5px 10px;
+    border-radius: 6px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .crono-view-btn.active {
+    background: #fff;
+    color: var(--primary);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+
   .crono-nav-group {
     display: inline-flex;
     align-items: center;
@@ -1021,6 +1105,13 @@
     background: var(--card);
   }
 
+  .crono-scroll-wrap.is-agenda-mode {
+    max-height: none;
+    overflow: visible;
+    border: none;
+    background: transparent;
+  }
+
   .crono-calendar {
     min-width: 780px;
   }
@@ -1052,6 +1143,12 @@
     font-size: 0.78rem;
     color: var(--muted);
     font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+  }
+
+  .crono-day-head:hover {
+    background: #eef2ff;
   }
 
   .crono-day-num {
@@ -1190,6 +1287,45 @@
     opacity: 0.85;
   }
 
+  .crono-event-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .crono-quick-wrap {
+    position: relative;
+    width: 22px;
+    height: 18px;
+    flex-shrink: 0;
+  }
+
+  .crono-quick-badge {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    font-size: 0.7rem;
+    line-height: 1;
+    border-radius: 5px;
+    border: 1px solid rgba(15, 23, 42, 0.15);
+    background: rgba(255, 255, 255, 0.85);
+    pointer-events: none;
+  }
+
+  .crono-quick-select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    padding: 0;
+    border: none;
+    cursor: pointer;
+  }
+
   .crono-event-time {
     font-size: 0.68rem;
     font-weight: 700;
@@ -1288,4 +1424,320 @@
     gap: 4px;
     max-height: 170px;
     overflow-y: auto;
+  }
+
+  .filamento-select-btn {
+    width: 100%;
+    padding: 9px 11px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #fff;
+    font-size: 0.92rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    text-align: left;
+    color: var(--text);
+  }
+
+  .filamento-display {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .filamento-caret {
+    color: var(--muted);
+    font-size: 0.9rem;
+    flex-shrink: 0;
+    transition: transform 0.15s ease;
+  }
+
+  .searchable-dropdown.is-open .filamento-caret {
+    transform: rotate(180deg);
+  }
+
+  .filamento-option {
+    width: 100%;
+    border: none;
+    background: transparent;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.86rem;
+    text-align: left;
+    color: var(--text);
+  }
+
+  .filamento-option:hover {
+    background: #eef2ff;
+  }
+
+  .filamento-option.is-selected {
+    background: #eff6ff;
+    font-weight: 600;
+  }
+
+  .filamento-option-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .filamento-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 1px solid rgba(0, 0, 0, 0.22);
+    flex-shrink: 0;
+  }
+
+  /* Vista diaria tipo Agenda */
+  .crono-day-strip {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+
+  .crono-day-pill {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 7px 4px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: #f8fafc;
+    color: var(--text);
+    cursor: pointer;
+    font-size: 0.76rem;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+  }
+
+  .crono-day-pill:hover {
+    background: #eef2ff;
+    border-color: #bfdbfe;
+  }
+
+  .crono-day-pill.is-today {
+    border-color: var(--primary);
+  }
+
+  .crono-day-pill.is-selected {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+  }
+
+  .crono-day-pill-name {
+    font-weight: 600;
+    opacity: 0.85;
+  }
+
+  .crono-day-pill-num {
+    font-size: 0.96rem;
+    font-weight: 700;
+  }
+
+  .crono-day-pill-count {
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(37, 99, 235, 0.12);
+    color: var(--primary);
+  }
+
+  .crono-day-pill.is-selected .crono-day-pill-count {
+    background: rgba(255, 255, 255, 0.22);
+    color: #fff;
+  }
+
+  .crono-agenda-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .crono-agenda-card {
+    display: grid;
+    grid-template-columns: 132px 1fr auto;
+    gap: 14px;
+    align-items: center;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-left: 4px solid;
+    border-radius: 10px;
+    background: var(--card);
+  }
+
+  .crono-agenda-card.crono-estado-programado { border-left-color: var(--primary); background: #f8fbff; }
+  .crono-agenda-card.crono-estado-imprimiendo { border-left-color: var(--warning); background: #fffbeb; }
+  .crono-agenda-card.crono-estado-terminado { border-left-color: var(--success); background: #f0fdf4; }
+  .crono-agenda-card.crono-estado-fallido { border-left-color: var(--danger); background: #fef2f2; opacity: 0.9; }
+
+  .crono-agenda-time-col {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .crono-agenda-hours {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .crono-agenda-dur {
+    font-size: 0.78rem;
+    color: var(--muted);
+    font-weight: 600;
+  }
+
+  .crono-agenda-body {
+    min-width: 0;
+  }
+
+  .crono-agenda-title {
+    font-size: 0.96rem;
+    font-weight: 700;
+    color: var(--text);
+    margin-bottom: 4px;
+    word-break: break-word;
+  }
+
+  .crono-agenda-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+
+  .crono-agenda-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .crono-agenda-notes {
+    margin-top: 5px;
+    font-size: 0.8rem;
+    color: #475569;
+    word-break: break-word;
+  }
+
+  .crono-agenda-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .crono-agenda-select {
+    width: auto;
+    padding: 5px 8px;
+    font-size: 0.82rem;
+    border-radius: 6px;
+  }
+
+  .crono-gap-slot {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 7px 12px;
+    border: 1px dashed #cbd5e1;
+    border-radius: 8px;
+    background: #f8fafc;
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  }
+
+  .crono-gap-slot:hover {
+    border-color: var(--primary);
+    background: #eff6ff;
+    color: var(--primary);
+  }
+
+  .crono-gap-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .crono-gap-dur {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #e2e8f0;
+    color: #334155;
+    font-size: 0.74rem;
+    font-weight: 700;
+  }
+
+  .crono-gap-slot:hover .crono-gap-dur {
+    background: #dbeafe;
+    color: #1e40af;
+  }
+
+  .crono-gap-cta {
+    font-size: 0.76rem;
+    font-weight: 700;
+  }
+
+  .crono-agenda-empty {
+    padding: 28px 16px;
+    text-align: center;
+    border: 1px dashed var(--border);
+    border-radius: 10px;
+    background: #f8fafc;
+    color: var(--muted);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+
+  @media (max-width: 640px) {
+    .crono-day-strip {
+      gap: 4px;
+    }
+
+    .crono-day-pill {
+      padding: 6px 2px;
+      font-size: 0.7rem;
+    }
+
+    .crono-agenda-card {
+      grid-template-columns: 1fr;
+      gap: 10px;
+      align-items: stretch;
+    }
+
+    .crono-agenda-time-col {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+    }
   }

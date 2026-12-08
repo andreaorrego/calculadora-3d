@@ -20,7 +20,10 @@ import {
   renderPedidos,
   renderOpcionesPiezasPedido,
   renderCronograma,
+  renderCronogramaDia,
   renderPiezasPedidoCronograma,
+  renderDesplegableFilamentosCrono,
+  renderPreviewEntregaPedido,
   normalizarFechaInput,
   parsearDetallePedido
 } from "./ui.js";
@@ -34,7 +37,8 @@ import {
   detectarSolapamientos,
   formatearDuracion,
   extraerPiezasDePedido,
-  extraerPiezasDeTituloCrono
+  extraerPiezasDeTituloCrono,
+  calcularEstadoAutomatico
 } from "./cronograma.js";
 
 const state = {
@@ -46,11 +50,16 @@ const state = {
   pedidos: [],
   cronograma: [],
   semanaCronograma: obtenerLunesSemana(new Date()),
+  fechaCronograma: fechaLocalAISO(new Date()),
+  vistaCronograma: typeof window !== "undefined" && window.innerWidth <= 820 ? "dia" : "semana",
   piezasSeleccionadasPedido: new Map(),
   editandoPedidoId: null,
   editandoCronoId: null,
+  pedidoEntregandoId: null,
   cronoScrollInicialHecho: false
 };
+
+let cronoAutoTimerId = null;
 
 function abrirModal(modalId) {
   const modal = document.getElementById(modalId);
@@ -65,8 +74,32 @@ function cerrarModal(modalId) {
     state.editandoPedidoId = null;
   }
   if (modalId === "modal-cronograma") {
+    cerrarDropdownFilamento();
     state.editandoCronoId = null;
   }
+  if (modalId === "modal-entregar-pedido") {
+    state.pedidoEntregandoId = null;
+    const filtroPedidosActual = document.getElementById("filtro-pedidos")?.value || "PENDIENTES";
+    renderPedidos(state.pedidos, filtroPedidosActual, manejarCambioEstadoPedido, abrirModalEditarPedido);
+  }
+}
+
+function abrirDropdownFilamento() {
+  const dropdown = document.getElementById("crono-filamento-dropdown");
+  const opciones = document.getElementById("crono-filamento-opciones");
+  const btn = document.getElementById("btn-crono-filamento");
+  if (opciones) opciones.classList.remove("hidden");
+  if (dropdown) dropdown.classList.add("is-open");
+  if (btn) btn.setAttribute("aria-expanded", "true");
+}
+
+function cerrarDropdownFilamento() {
+  const dropdown = document.getElementById("crono-filamento-dropdown");
+  const opciones = document.getElementById("crono-filamento-opciones");
+  const btn = document.getElementById("btn-crono-filamento");
+  if (opciones) opciones.classList.add("hidden");
+  if (dropdown) dropdown.classList.remove("is-open");
+  if (btn) btn.setAttribute("aria-expanded", "false");
 }
 
 function abrirDropdownPiezas() {
@@ -108,6 +141,7 @@ async function sincronizar() {
     renderInventario(state.inventario, filtroInvActual, manejarAjusteStock);
     renderPedidos(state.pedidos, filtroPedidosActual, manejarCambioEstadoPedido, abrirModalEditarPedido);
     renderizarVistaCronograma();
+    await sincronizarEstadosAutomaticosCronograma();
 
     const modalPedido = document.getElementById("modal-pedido");
     if (modalPedido && !modalPedido.classList.contains("hidden")) {
@@ -365,10 +399,35 @@ function actualizarTotalSugeridoPedido() {
 async function manejarCambioEstadoPedido(id, nuevoEstado) {
   const pedido = state.pedidos.find((p) => String(p.id) === String(id));
   if (!pedido) return;
+  if (nuevoEstado === "Entregado") {
+    abrirModalEntregarPedido(id);
+    return;
+  }
   const filtroActual = document.getElementById("filtro-pedidos")?.value || "PENDIENTES";
   pedido.estado = nuevoEstado;
   renderPedidos(state.pedidos, filtroActual, manejarCambioEstadoPedido, abrirModalEditarPedido);
   await guardarPedido({ tipo: "estado", id: pedido.id, estado: nuevoEstado });
+}
+
+function abrirModalEntregarPedido(id) {
+  const pedido = state.pedidos.find((p) => String(p.id) === String(id));
+  const form = document.getElementById("form-entregar-pedido");
+  if (!pedido || !form) return;
+
+  state.pedidoEntregandoId = pedido.id;
+  form.reset();
+
+  const infoEl = document.getElementById("ent-pedido-info");
+  if (infoEl) {
+    infoEl.textContent = `Cliente: ${pedido.cliente || "Sin nombre"} — ${pedido.detalle_pedido || ""}`;
+  }
+
+  document.getElementById("ent-pintura").value = 0;
+  document.getElementById("ent-precio").value = Number(pedido.total) || 0;
+
+  renderPreviewEntregaPedido(pedido, state.catalogo, state.ventas, state.gastos);
+  abrirModal("modal-entregar-pedido");
+  document.getElementById("ent-precio")?.focus();
 }
 
 function abrirModalNuevoPedido() {
@@ -498,6 +557,36 @@ function actualizarSelectorPiezasPedidoCrono(pedidoId, seleccionInicial = new Ma
 
 function renderizarVistaCronograma() {
   const filtroEstado = document.getElementById("filtro-cronograma")?.value || "TODOS";
+
+  document.querySelectorAll(".crono-view-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.cronoVista === state.vistaCronograma);
+  });
+
+  const btnPrev = document.getElementById("btn-crono-prev");
+  const btnNext = document.getElementById("btn-crono-next");
+  if (btnPrev) btnPrev.title = state.vistaCronograma === "dia" ? "Día anterior" : "Semana anterior";
+  if (btnNext) btnNext.title = state.vistaCronograma === "dia" ? "Día siguiente" : "Semana siguiente";
+
+  if (state.vistaCronograma === "dia") {
+    renderCronogramaDia(
+      state.cronograma,
+      state.fechaCronograma,
+      filtroEstado,
+      state.inventario,
+      {
+        onSeleccionarFecha: (fechaISO) => {
+          state.fechaCronograma = fechaISO;
+          state.semanaCronograma = obtenerLunesSemana(fechaISO);
+          renderizarVistaCronograma();
+        },
+        onCambiarEstado: manejarCambioEstadoRapidoCronograma,
+        onEditar: abrirModalEditarCronograma,
+        onAgendarDia: (fechaISO, horaISO = "") => abrirModalNuevoCronograma(fechaISO, horaISO)
+      }
+    );
+    return;
+  }
+
   renderCronograma(
     state.cronograma,
     state.semanaCronograma,
@@ -505,14 +594,67 @@ function renderizarVistaCronograma() {
     state.inventario,
     {
       onEditar: abrirModalEditarCronograma,
-      onClickCelda: (fecha, hora) => abrirModalNuevoCronograma(fecha, hora)
+      onClickCelda: (fecha, hora) => abrirModalNuevoCronograma(fecha, hora),
+      onCambiarEstado: manejarCambioEstadoRapidoCronograma,
+      onAbrirDia: (fechaISO) => {
+        state.fechaCronograma = fechaISO;
+        state.semanaCronograma = obtenerLunesSemana(fechaISO);
+        state.vistaCronograma = "dia";
+        renderizarVistaCronograma();
+      }
     }
   );
 }
 
+async function manejarCambioEstadoRapidoCronograma(id, nuevoEstado) {
+  const item = state.cronograma.find((c) => String(c.id) === String(id));
+  if (!item) return;
+  item.estado = nuevoEstado;
+  renderizarVistaCronograma();
+  showToast("Estado de impresión actualizado");
+  await guardarCronograma({
+    tipo: "editar",
+    item: {
+      ...item,
+      fecha: normalizarFechaISO(item.fecha),
+      hora_inicio: normalizarHoraInput(item.hora_inicio)
+    }
+  });
+}
+
+async function sincronizarEstadosAutomaticosCronograma() {
+  if (!Array.isArray(state.cronograma) || state.cronograma.length === 0) return;
+  const ahora = new Date();
+  const actualizados = [];
+
+  for (const item of state.cronograma) {
+    const nuevoEstado = calcularEstadoAutomatico(item, ahora);
+    if (nuevoEstado !== String(item.estado || "Programado").trim()) {
+      item.estado = nuevoEstado;
+      actualizados.push({
+        ...item,
+        fecha: normalizarFechaISO(item.fecha),
+        hora_inicio: normalizarHoraInput(item.hora_inicio)
+      });
+    }
+  }
+
+  if (actualizados.length === 0) return;
+
+  renderizarVistaCronograma();
+  showToast("Estados del cronograma actualizados según la hora");
+  await Promise.all(
+    actualizados.map((item) => guardarCronograma({ tipo: "editar", item }))
+  );
+}
+
+function seleccionarFilamentoCrono(nombre) {
+  renderDesplegableFilamentosCrono(state.inventario, nombre, seleccionarFilamentoCrono);
+  cerrarDropdownFilamento();
+}
+
 function poblarSelectsCronograma(pedidoIdActual = "", filamentoActual = "") {
   const selPedido = document.getElementById("crono-pedido");
-  const selFilamento = document.getElementById("crono-filamento");
 
   if (selPedido) {
     const activos = state.pedidos.filter(
@@ -528,19 +670,8 @@ function poblarSelectsCronograma(pedidoIdActual = "", filamentoActual = "") {
     selPedido.value = pedidoIdActual ? String(pedidoIdActual) : "";
   }
 
-  if (selFilamento) {
-    const filamentos = state.inventario.filter((i) => i.categoria === "Filamento");
-    const nombres = filamentos.map((f) => String(f.nombre || "").trim()).filter(Boolean);
-    if (filamentoActual && !nombres.includes(filamentoActual)) {
-      nombres.push(filamentoActual);
-    }
-    const opcionesFil = nombres.map(
-      (n) => `<option value="${n.replace(/"/g, "&quot;")}">${n}</option>`
-    );
-    selFilamento.innerHTML =
-      `<option value="">— Sin especificar —</option>` + opcionesFil.join("");
-    selFilamento.value = filamentoActual || "";
-  }
+  cerrarDropdownFilamento();
+  renderDesplegableFilamentosCrono(state.inventario, filamentoActual, seleccionarFilamentoCrono);
 }
 
 function actualizarPreviewCronograma() {
@@ -673,8 +804,9 @@ function initEventListeners() {
       btn.classList.add("active");
 
       if (btn.dataset.tab === "cronograma") {
+        sincronizarEstadosAutomaticosCronograma();
         renderizarVistaCronograma();
-        if (!state.cronoScrollInicialHecho) {
+        if (state.vistaCronograma === "semana" && !state.cronoScrollInicialHecho) {
           const wrap = document.getElementById("crono-scroll-wrap");
           if (wrap) {
             const horaFocus = Math.max(0, new Date().getHours() - 2);
@@ -705,20 +837,16 @@ function initEventListeners() {
     btn.addEventListener("click", () => cerrarModal(btn.dataset.closeModal));
   });
 
-  document.querySelectorAll(".modal-overlay").forEach((overlay) => {
-    overlay.addEventListener("click", (e) => {
-      if (e.target === overlay) cerrarModal(overlay.id);
-    });
-  });
-
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       const opcionesPiezas = document.getElementById("ped-opciones-piezas");
       if (opcionesPiezas && !opcionesPiezas.classList.contains("hidden")) {
         cerrarDropdownPiezas();
-        return;
       }
-      document.querySelectorAll(".modal-overlay:not(.hidden)").forEach((m) => cerrarModal(m.id));
+      const opcionesFil = document.getElementById("crono-filamento-opciones");
+      if (opcionesFil && !opcionesFil.classList.contains("hidden")) {
+        cerrarDropdownFilamento();
+      }
     }
   });
 
@@ -888,27 +1016,57 @@ function initEventListeners() {
   }
 
   // --- EVENTOS CRONOGRAMA ---
+  document.querySelectorAll(".crono-view-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.vistaCronograma = btn.dataset.cronoVista === "dia" ? "dia" : "semana";
+      renderizarVistaCronograma();
+      if (state.vistaCronograma === "semana" && !state.cronoScrollInicialHecho) {
+        const wrap = document.getElementById("crono-scroll-wrap");
+        if (wrap) {
+          const horaFocus = Math.max(0, new Date().getHours() - 2);
+          wrap.scrollTop = Math.min(336, horaFocus * 48);
+        }
+        state.cronoScrollInicialHecho = true;
+      }
+    });
+  });
+
   document.getElementById("btn-crono-prev")?.addEventListener("click", () => {
-    const lunesISO = fechaLocalAISO(state.semanaCronograma);
-    state.semanaCronograma = obtenerLunesSemana(sumarDiasISO(lunesISO, -7));
+    if (state.vistaCronograma === "dia") {
+      state.fechaCronograma = sumarDiasISO(state.fechaCronograma, -1);
+      state.semanaCronograma = obtenerLunesSemana(state.fechaCronograma);
+    } else {
+      const lunesISO = fechaLocalAISO(state.semanaCronograma);
+      state.semanaCronograma = obtenerLunesSemana(sumarDiasISO(lunesISO, -7));
+      state.fechaCronograma = fechaLocalAISO(state.semanaCronograma);
+    }
     renderizarVistaCronograma();
   });
 
   document.getElementById("btn-crono-hoy")?.addEventListener("click", () => {
-    state.semanaCronograma = obtenerLunesSemana(new Date());
+    const hoy = new Date();
+    state.fechaCronograma = fechaLocalAISO(hoy);
+    state.semanaCronograma = obtenerLunesSemana(hoy);
     renderizarVistaCronograma();
   });
 
   document.getElementById("btn-crono-next")?.addEventListener("click", () => {
-    const lunesISO = fechaLocalAISO(state.semanaCronograma);
-    state.semanaCronograma = obtenerLunesSemana(sumarDiasISO(lunesISO, 7));
+    if (state.vistaCronograma === "dia") {
+      state.fechaCronograma = sumarDiasISO(state.fechaCronograma, 1);
+      state.semanaCronograma = obtenerLunesSemana(state.fechaCronograma);
+    } else {
+      const lunesISO = fechaLocalAISO(state.semanaCronograma);
+      state.semanaCronograma = obtenerLunesSemana(sumarDiasISO(lunesISO, 7));
+      state.fechaCronograma = fechaLocalAISO(state.semanaCronograma);
+    }
     renderizarVistaCronograma();
   });
 
   document.getElementById("filtro-cronograma")?.addEventListener("change", renderizarVistaCronograma);
 
   document.getElementById("btn-abrir-modal-crono")?.addEventListener("click", () => {
-    abrirModalNuevoCronograma();
+    const fechaDefault = state.vistaCronograma === "dia" ? state.fechaCronograma : "";
+    abrirModalNuevoCronograma(fechaDefault);
   });
 
   document.getElementById("crono-pedido")?.addEventListener("change", (e) => {
@@ -971,6 +1129,100 @@ function initEventListeners() {
   });
 
   const formCrono = document.getElementById("form-cronograma");
+  const btnFilamentoCrono = document.getElementById("btn-crono-filamento");
+  const dropdownFilamentoCrono = document.getElementById("crono-filamento-dropdown");
+  const opcionesFilamentoCrono = document.getElementById("crono-filamento-opciones");
+
+  if (btnFilamentoCrono) {
+    btnFilamentoCrono.addEventListener("click", () => {
+      if (opcionesFilamentoCrono && opcionesFilamentoCrono.classList.contains("hidden")) {
+        abrirDropdownFilamento();
+      } else {
+        cerrarDropdownFilamento();
+      }
+    });
+  }
+
+  document.addEventListener("click", (e) => {
+    if (
+      dropdownFilamentoCrono &&
+      opcionesFilamentoCrono &&
+      !opcionesFilamentoCrono.classList.contains("hidden") &&
+      !dropdownFilamentoCrono.contains(e.target)
+    ) {
+      cerrarDropdownFilamento();
+    }
+  });
+
+  // --- EVENTOS ENTREGA DE PEDIDO A VENTAS ---
+  ["ent-pintura", "ent-precio"].forEach((elId) => {
+    document.getElementById(elId)?.addEventListener("input", () => {
+      if (state.pedidoEntregandoId === null) return;
+      const pedido = state.pedidos.find((p) => String(p.id) === String(state.pedidoEntregandoId));
+      if (pedido) renderPreviewEntregaPedido(pedido, state.catalogo, state.ventas, state.gastos);
+    });
+  });
+
+  const formEntregar = document.getElementById("form-entregar-pedido");
+  if (formEntregar) {
+    formEntregar.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const pedido = state.pedidos.find((p) => String(p.id) === String(state.pedidoEntregandoId));
+      if (!pedido) return;
+
+      const calc = renderPreviewEntregaPedido(pedido, state.catalogo, state.ventas, state.gastos);
+      const ahora = new Date();
+      const fecha =
+        ahora.toLocaleDateString("es-CO", { day: "2-digit", month: "short" }) +
+        " " +
+        ahora.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
+
+      const detalleBase = `${pedido.cliente ? pedido.cliente + ": " : ""}${pedido.detalle_pedido || ""}`.trim();
+      const row = {
+        id: "v_" + Date.now(),
+        fecha,
+        detalle: detalleBase + (calc.pint > 0 ? " (+pintura)" : ""),
+        ingreso: calc.ingreso,
+        caja: calc.caja,
+        utilidad: calc.utilidad,
+        andrea: Number(calc.rep.andrea.toFixed(2)),
+        nico: Number(calc.rep.nico.toFixed(2)),
+        mariana: Number(calc.rep.mariana.toFixed(2))
+      };
+
+      const { piezas } = extraerPiezasDePedido(pedido.detalle_pedido);
+      for (const piezaEntregada of piezas) {
+        const itemInv = state.inventario.find(
+          (inv) =>
+            inv.categoria === "Producto Terminado" &&
+            inv.nombre.trim().toLowerCase() === piezaEntregada.nombre.trim().toLowerCase()
+        );
+        if (itemInv) {
+          itemInv.cantidad = Math.max(0, Number(itemInv.cantidad) - Number(piezaEntregada.cantidad));
+          await guardarItemInventario({ tipo: "ajustar", id: itemInv.id, cantidad: itemInv.cantidad });
+        }
+      }
+
+      state.ventas.unshift(row);
+      pedido.estado = "Entregado";
+      state.pedidoEntregandoId = null;
+
+      const filtroInvActual = document.getElementById("filtro-inv")?.value || "TODOS";
+      const filtroPedidosActual = document.getElementById("filtro-pedidos")?.value || "PENDIENTES";
+      renderInventario(state.inventario, filtroInvActual, manejarAjusteStock);
+      renderPedidos(state.pedidos, filtroPedidosActual, manejarCambioEstadoPedido, abrirModalEditarPedido);
+      renderDashboard(state.ventas, state.gastos);
+      renderPreviewPedido(state.pedidoActual, state.ventas, state.gastos);
+
+      formEntregar.reset();
+      cerrarModal("modal-entregar-pedido");
+      showToast("Pedido entregado y venta registrada");
+
+      await guardarPedido({ tipo: "estado", id: pedido.id, estado: "Entregado" });
+      await guardarEnSheets(CONFIG.SHEETS_URL, { sheet: "Ventas", action: "add", row });
+    });
+  }
+
   if (formCrono) {
     formCrono.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1013,6 +1265,7 @@ function initEventListeners() {
         ...payloadCampos
       };
       state.cronograma.push(nuevoItem);
+      state.fechaCronograma = normalizarFechaISO(nuevoItem.fecha);
       state.semanaCronograma = obtenerLunesSemana(nuevoItem.fecha);
       renderizarVistaCronograma();
       formCrono.reset();
@@ -1036,6 +1289,9 @@ function iniciarConAutenticacion() {
     appContainer.classList.remove("hidden");
     initEventListeners();
     sincronizar();
+    if (!cronoAutoTimerId) {
+      cronoAutoTimerId = setInterval(sincronizarEstadosAutomaticosCronograma, 60000);
+    }
   };
 
   if (sessionStorage.getItem("auth_3d_ok") === "1") {

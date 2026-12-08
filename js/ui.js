@@ -2,12 +2,16 @@ import { CONFIG } from "./config.js";
 import { fmt, fmtDec, calcularRepartoPorEtapas, calcularResumenGlobal } from "./finance.js";
 import {
   obtenerDiasSemana,
+  obtenerLunesSemana,
+  parseFechaLocalISO,
+  normalizarFechaISO,
   dividirBloquesImpresion,
   formatearDuracion,
   normalizarHoraInput,
   minutosAHora,
   extraerPiezasDePedido,
-  contarPiezasAgendadasPedido
+  contarPiezasAgendadasPedido,
+  calcularHuecosLibresDia
 } from "./cronograma.js";
 
 function escapeHtml(str) {
@@ -258,6 +262,11 @@ export function renderPreviewPedido(pedidoActual, ventas, gastos) {
 
 export function renderDashboard(ventas, gastos) {
   const resumen = calcularResumenGlobal(ventas, gastos);
+
+  const miniPreview = document.getElementById("balance-mini-preview");
+  if (miniPreview) {
+    miniPreview.textContent = `Caja: ${fmt(resumen.cajaDisponible)} · Deuda: ${fmt(resumen.deudaPendiente)}`;
+  }
 
   document.getElementById("kpi-deuda").textContent = fmt(resumen.deudaPendiente);
   document.getElementById("kpi-pct").textContent =
@@ -650,9 +659,11 @@ export function renderInventario(items = [], filtro = "TODOS", onGuardarCantidad
     callbacks = {}
   ) {
     const gridCont = document.getElementById("cronograma-grid");
+    const scrollWrap = document.getElementById("crono-scroll-wrap");
     const rangoEl = document.getElementById("crono-rango-semana");
     const resumenEl = document.getElementById("crono-resumen");
     if (!gridCont) return;
+    if (scrollWrap) scrollWrap.classList.remove("is-agenda-mode");
 
     const dias = obtenerDiasSemana(lunesSemana);
     const primerDia = dias[0];
@@ -678,12 +689,12 @@ export function renderInventario(items = [], filtro = "TODOS", onGuardarCantidad
     const idsEnSemana = new Set();
     let minutosSemana = 0;
 
-    filtrados.forEach(item => {
+    filtrados.forEach((item, idx) => {
       const bloques = dividirBloquesImpresion(item);
       bloques.forEach(b => {
         if (bloquesPorFecha.has(b.fecha)) {
           bloquesPorFecha.get(b.fecha).push(b);
-          idsEnSemana.add(String(item.id));
+          idsEnSemana.add(String(item.id || `idx_${idx}`));
           if (String(item.estado || "") !== "Fallido") {
             minutosSemana += b.endMin - b.startMin;
           }
@@ -719,7 +730,7 @@ export function renderInventario(items = [], filtro = "TODOS", onGuardarCantidad
     }).join("");
 
     const cabecerasDias = dias.map(d => `
-      <div class="crono-day-head ${d.esHoy ? "is-today" : ""}">
+      <div class="crono-day-head ${d.esHoy ? "is-today" : ""}" data-fecha="${d.iso}" title="Ver agenda de este día">
         <div>${escapeHtml(d.diaCorto)}</div>
         <div class="crono-day-num">${d.numeroDia}</div>
       </div>
@@ -759,6 +770,13 @@ export function renderInventario(items = [], filtro = "TODOS", onGuardarCantidad
           it.notas ? `Notas: ${it.notas}` : ""
         ].filter(Boolean).join("\n");
 
+        const iconoEstado = {
+          "Programado": "🕒",
+          "Imprimiendo": "🔥",
+          "Terminado": "✅",
+          "Fallido": "⚠️"
+        }[it.estado] || "🕒";
+
         return `
           <div
             class="crono-event ${claseEstado[it.estado] || "crono-estado-programado"}"
@@ -766,7 +784,18 @@ export function renderInventario(items = [], filtro = "TODOS", onGuardarCantidad
             style="top: ${topPx}px; height: ${heightPx}px;"
             title="${escapeHtml(tooltip)}"
           >
-            <div class="crono-event-time">${escapeHtml(horaIniLabel)} – ${escapeHtml(horaFinLabel)}</div>
+            <div class="crono-event-top">
+              <div class="crono-event-time">${escapeHtml(horaIniLabel)} – ${escapeHtml(horaFinLabel)}</div>
+              <div class="crono-quick-wrap" title="Cambiar estado rápido">
+                <span class="crono-quick-badge" aria-hidden="true">${iconoEstado}</span>
+                <select class="crono-quick-select" data-id="${escapeHtml(it.id)}" aria-label="Cambiar estado de ${escapeHtml(it.titulo)}">
+                  <option value="Programado" ${it.estado === "Programado" ? "selected" : ""}>🕒 Programado</option>
+                  <option value="Imprimiendo" ${it.estado === "Imprimiendo" ? "selected" : ""}>🔥 Imprimiendo</option>
+                  <option value="Terminado" ${it.estado === "Terminado" ? "selected" : ""}>✅ Terminado</option>
+                  <option value="Fallido" ${it.estado === "Fallido" ? "selected" : ""}>⚠️ Fallido</option>
+                </select>
+              </div>
+            </div>
             <div class="crono-event-title">${dotHtml}<span>${escapeHtml(it.titulo)}</span></div>
             ${heightPx >= 44 ? `<div class="crono-event-meta">${escapeHtml(metaParts.join(" · "))}</div>` : ""}
           </div>
@@ -794,10 +823,25 @@ export function renderInventario(items = [], filtro = "TODOS", onGuardarCantidad
       </div>
     `;
 
+    gridCont.querySelectorAll(".crono-quick-select").forEach(sel => {
+      sel.addEventListener("mousedown", (e) => e.stopPropagation());
+      sel.addEventListener("click", (e) => e.stopPropagation());
+      sel.addEventListener("change", (e) => {
+        e.stopPropagation();
+        callbacks.onCambiarEstado?.(sel.dataset.id, sel.value);
+      });
+    });
+
     gridCont.querySelectorAll(".crono-event").forEach(ev => {
       ev.addEventListener("click", (e) => {
         e.stopPropagation();
         callbacks.onEditar?.(ev.dataset.id);
+      });
+    });
+
+    gridCont.querySelectorAll(".crono-day-head").forEach(head => {
+      head.addEventListener("click", () => {
+        callbacks.onAbrirDia?.(head.dataset.fecha);
       });
     });
 
@@ -809,6 +853,232 @@ export function renderInventario(items = [], filtro = "TODOS", onGuardarCantidad
         const slotMin = Math.min(1410, Math.max(0, Math.floor(rawMin / 30) * 30));
         callbacks.onClickCelda?.(col.dataset.fecha, minutosAHora(slotMin));
       });
+    });
+  }
+
+  export function renderCronogramaDia(
+    items = [],
+    fechaISO = "",
+    filtroEstado = "TODOS",
+    inventario = [],
+    callbacks = {}
+  ) {
+    const gridCont = document.getElementById("cronograma-grid");
+    const scrollWrap = document.getElementById("crono-scroll-wrap");
+    const rangoEl = document.getElementById("crono-rango-semana");
+    const resumenEl = document.getElementById("crono-resumen");
+    if (!gridCont) return;
+    if (scrollWrap) scrollWrap.classList.add("is-agenda-mode");
+
+    const fechaActual = normalizarFechaISO(fechaISO) || normalizarFechaISO(new Date());
+    const dateObj = parseFechaLocalISO(fechaActual) || new Date();
+
+    if (rangoEl) {
+      const textoFecha = dateObj.toLocaleDateString("es-CO", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric"
+      });
+      rangoEl.textContent = textoFecha.charAt(0).toUpperCase() + textoFecha.slice(1);
+    }
+
+    const filtrados = filtroEstado === "TODOS"
+      ? items
+      : items.filter(i => String(i.estado || "") === filtroEstado);
+
+    const coloresPorNombre = new Map(
+      inventario
+        .filter(i => i.categoria === "Filamento")
+        .map(f => [normalizarTexto(f.nombre), f.color_hex || "#cccccc"])
+    );
+
+    const diasSemana = obtenerDiasSemana(obtenerLunesSemana(fechaActual));
+    const bloquesPorFecha = new Map(diasSemana.map(d => [d.iso, []]));
+    const bloquesTodosDia = [];
+
+    items.forEach(item => {
+      const bloques = dividirBloquesImpresion(item);
+      bloques.forEach(b => {
+        if (b.fecha === fechaActual) {
+          bloquesTodosDia.push(b);
+        }
+      });
+    });
+
+    filtrados.forEach(item => {
+      const bloques = dividirBloquesImpresion(item);
+      bloques.forEach(b => {
+        if (bloquesPorFecha.has(b.fecha)) {
+          bloquesPorFecha.get(b.fecha).push(b);
+        }
+      });
+    });
+
+    const bloquesDia = (bloquesPorFecha.get(fechaActual) || [])
+      .slice()
+      .sort((a, b) => a.startMin - b.startMin);
+
+    let minutosDia = 0;
+    bloquesDia.forEach(b => {
+      if (String(b.item.estado || "") !== "Fallido") {
+        minutosDia += b.endMin - b.startMin;
+      }
+    });
+
+    const enCurso = items.find(i => String(i.estado || "") === "Imprimiendo");
+    if (resumenEl) {
+      const chips = [
+        `<span class="crono-stat-pill">🗓️ ${bloquesDia.length} trabajo(s) este día</span>`,
+        `<span class="crono-stat-pill">⏱️ ${formatearDuracion(minutosDia)} en este día</span>`
+      ];
+      if (enCurso) {
+        chips.push(`<span class="crono-stat-pill is-live">🔥 Imprimiendo ahora: ${escapeHtml(enCurso.titulo)}</span>`);
+      }
+      resumenEl.innerHTML = chips.join("");
+    }
+
+    const tiraDiasHtml = `
+      <div class="crono-day-strip">
+        ${diasSemana.map(d => {
+          const cant = (bloquesPorFecha.get(d.iso) || []).length;
+          const esSel = d.iso === fechaActual;
+          return `
+            <button
+              type="button"
+              class="crono-day-pill ${d.esHoy ? "is-today" : ""} ${esSel ? "is-selected" : ""}"
+              data-fecha="${d.iso}"
+            >
+              <span class="crono-day-pill-name">${escapeHtml(d.diaCorto)}</span>
+              <span class="crono-day-pill-num">${d.numeroDia}</span>
+              ${cant > 0 ? `<span class="crono-day-pill-count">${cant}</span>` : ""}
+            </button>
+          `;
+        }).join("")}
+      </div>
+    `;
+
+    const claseEstado = {
+      "Programado": "crono-estado-programado",
+      "Imprimiendo": "crono-estado-imprimiendo",
+      "Terminado": "crono-estado-terminado",
+      "Fallido": "crono-estado-fallido"
+    };
+
+    const renderTarjetaAgenda = (b) => {
+      const it = b.item;
+      const horaIni = b.esContinuacion ? "↳ 00:00" : normalizarHoraInput(it.hora_inicio);
+      const horaFin = b.continuaDespues ? "24:00 ↴" : (b.endMin === 1440 ? "24:00" : minutosAHora(b.endMin));
+      const filamentoNombre = String(it.filamento || "").trim();
+      const colorHex = filamentoNombre ? coloresPorNombre.get(normalizarTexto(filamentoNombre)) : "";
+      const dotHtml = colorHex
+        ? `<span class="filamento-dot" style="background: ${escapeHtml(colorHex)};"></span>`
+        : "";
+
+      const chipsMeta = [];
+      if (filamentoNombre) {
+        chipsMeta.push(`<span class="crono-agenda-chip">${dotHtml}<span>${escapeHtml(filamentoNombre)}</span></span>`);
+      }
+      if (Number(it.gramos) > 0) {
+        chipsMeta.push(`<span class="crono-agenda-chip">⚖️ ${escapeHtml(it.gramos)}g</span>`);
+      }
+      if (it.responsable) {
+        chipsMeta.push(`<span class="crono-agenda-chip">👤 ${escapeHtml(it.responsable)}</span>`);
+      }
+
+      return `
+        <div class="crono-agenda-card ${claseEstado[it.estado] || "crono-estado-programado"}">
+          <div class="crono-agenda-time-col">
+            <div class="crono-agenda-hours">${escapeHtml(horaIni)} – ${escapeHtml(horaFin)}</div>
+            <div class="crono-agenda-dur">⏱️ Total: ${escapeHtml(formatearDuracion(it.duracion_min))}</div>
+          </div>
+          <div class="crono-agenda-body">
+            <div class="crono-agenda-title">${escapeHtml(it.titulo)}</div>
+            ${chipsMeta.length ? `<div class="crono-agenda-meta">${chipsMeta.join("")}</div>` : ""}
+            ${it.notas ? `<div class="crono-agenda-notes">📝 ${escapeHtml(it.notas)}</div>` : ""}
+          </div>
+          <div class="crono-agenda-actions">
+            <select class="crono-agenda-select" data-id="${escapeHtml(it.id)}" aria-label="Estado de ${escapeHtml(it.titulo)}">
+              <option value="Programado" ${it.estado === "Programado" ? "selected" : ""}>🕒 Programado</option>
+              <option value="Imprimiendo" ${it.estado === "Imprimiendo" ? "selected" : ""}>🔥 Imprimiendo</option>
+              <option value="Terminado" ${it.estado === "Terminado" ? "selected" : ""}>✅ Terminado</option>
+              <option value="Fallido" ${it.estado === "Fallido" ? "selected" : ""}>⚠️ Fallido</option>
+            </select>
+            <button type="button" class="btn-mini btn-edit-pedido crono-agenda-edit" data-id="${escapeHtml(it.id)}">✏️ Editar</button>
+          </div>
+        </div>
+      `;
+    };
+
+    const renderHuecoAgenda = (h) => {
+      const horaIni = minutosAHora(h.startMin);
+      const horaFin = h.endMin === 1440 ? "24:00" : minutosAHora(h.endMin);
+      return `
+        <button type="button" class="crono-gap-slot" data-hora="${escapeHtml(horaIni)}">
+          <span>➕ Tiempo libre · ${escapeHtml(horaIni)} – ${escapeHtml(horaFin)}</span>
+          <span class="crono-gap-right">
+            <span class="crono-gap-dur">${escapeHtml(formatearDuracion(h.duracionMin))}</span>
+            <span class="crono-gap-cta">+ Agendar</span>
+          </span>
+        </button>
+      `;
+    };
+
+    let contenidoDiaHtml = "";
+    if (bloquesDia.length) {
+      const huecos = calcularHuecosLibresDia(bloquesTodosDia, 15);
+      const timeline = [
+        ...huecos.map(h => ({ tipo: "hueco", startMin: h.startMin, data: h })),
+        ...bloquesDia.map(b => ({ tipo: "evento", startMin: b.startMin, data: b }))
+      ].sort((a, b) => {
+        if (a.startMin !== b.startMin) return a.startMin - b.startMin;
+        return a.tipo === "hueco" ? -1 : 1;
+      });
+
+      contenidoDiaHtml = `
+        <div class="crono-agenda-list">
+          ${timeline.map(entry =>
+            entry.tipo === "hueco" ? renderHuecoAgenda(entry.data) : renderTarjetaAgenda(entry.data)
+          ).join("")}
+        </div>
+      `;
+    } else {
+      contenidoDiaHtml = `
+        <div class="crono-agenda-empty">
+          <div>No hay impresiones programadas para este día (24h disponibles).</div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-agenda-agendar-dia">+ Agendar impresión para este día</button>
+        </div>
+      `;
+    }
+
+    gridCont.innerHTML = tiraDiasHtml + contenidoDiaHtml;
+
+    gridCont.querySelectorAll(".crono-day-pill").forEach(btn => {
+      btn.addEventListener("click", () => {
+        callbacks.onSeleccionarFecha?.(btn.dataset.fecha);
+      });
+    });
+
+    gridCont.querySelectorAll(".crono-gap-slot").forEach(btn => {
+      btn.addEventListener("click", () => {
+        callbacks.onAgendarDia?.(fechaActual, btn.dataset.hora);
+      });
+    });
+
+    gridCont.querySelectorAll(".crono-agenda-select").forEach(sel => {
+      sel.addEventListener("change", () => {
+        callbacks.onCambiarEstado?.(sel.dataset.id, sel.value);
+      });
+    });
+
+    gridCont.querySelectorAll(".crono-agenda-edit").forEach(btn => {
+      btn.addEventListener("click", () => {
+        callbacks.onEditar?.(btn.dataset.id);
+      });
+    });
+
+    document.getElementById("btn-agenda-agendar-dia")?.addEventListener("click", () => {
+      callbacks.onAgendarDia?.(fechaActual);
     });
   }
 
@@ -941,4 +1211,145 @@ export function renderInventario(items = [], filtro = "TODOS", onGuardarCantidad
         }
       });
     });
+  }
+
+  export function renderDesplegableFilamentosCrono(inventario = [], valorActual = "", onSeleccionar) {
+    const hiddenInput = document.getElementById("crono-filamento");
+    const displayEl = document.getElementById("crono-filamento-display");
+    const opcionesCont = document.getElementById("crono-filamento-opciones");
+    if (!hiddenInput || !displayEl || !opcionesCont) return;
+
+    const valorTrim = String(valorActual || "").trim();
+    const filamentos = inventario
+      .filter(i => i.categoria === "Filamento" && String(i.nombre || "").trim())
+      .map(f => ({
+        nombre: String(f.nombre).trim(),
+        color_hex: f.color_hex || "#cccccc",
+        cantidad: f.cantidad,
+        unidad: f.unidad || "g"
+      }));
+
+    const existeValor = valorTrim && filamentos.some(
+      f => normalizarTexto(f.nombre) === normalizarTexto(valorTrim)
+    );
+    if (valorTrim && !existeValor) {
+      filamentos.push({ nombre: valorTrim, color_hex: "#cccccc", cantidad: null, unidad: "" });
+    }
+
+    const seleccionado = filamentos.find(
+      f => normalizarTexto(f.nombre) === normalizarTexto(valorTrim)
+    );
+
+    hiddenInput.value = seleccionado ? seleccionado.nombre : "";
+
+    if (seleccionado) {
+      displayEl.innerHTML = `
+        <span class="filamento-dot" style="background: ${escapeHtml(seleccionado.color_hex)};"></span>
+        <span>${escapeHtml(seleccionado.nombre)}</span>
+      `;
+    } else {
+      displayEl.textContent = "— Sin especificar —";
+    }
+
+    const opcionesHtml = [
+      `
+        <button type="button" class="filamento-option ${!seleccionado ? "is-selected" : ""}" data-nombre="">
+          <span class="filamento-option-left">
+            <span>— Sin especificar —</span>
+          </span>
+        </button>
+      `,
+      ...filamentos.map(f => {
+        const isSel = seleccionado && normalizarTexto(f.nombre) === normalizarTexto(seleccionado.nombre);
+        const stockText = f.cantidad !== null && f.cantidad !== undefined
+          ? `${f.cantidad} ${f.unidad}`
+          : "";
+        return `
+          <button type="button" class="filamento-option ${isSel ? "is-selected" : ""}" data-nombre="${escapeHtml(f.nombre)}">
+            <span class="filamento-option-left">
+              <span class="filamento-dot" style="background: ${escapeHtml(f.color_hex)};"></span>
+              <span>${escapeHtml(f.nombre)}</span>
+            </span>
+            ${stockText ? `<span class="checklist-meta">${escapeHtml(stockText)}</span>` : ""}
+          </button>
+        `;
+      })
+    ];
+
+    opcionesCont.innerHTML = opcionesHtml.join("");
+
+    opcionesCont.querySelectorAll(".filamento-option").forEach(btn => {
+      btn.addEventListener("click", () => {
+        onSeleccionar?.(btn.dataset.nombre || "");
+      });
+    });
+  }
+
+  export function renderPreviewEntregaPedido(pedido, catalogo = [], ventas = [], gastos = []) {
+    const detalle = String(pedido?.detalle_pedido || "").trim();
+    const { seleccionadas } = parsearDetallePedido(detalle, catalogo, []);
+
+    const catPorKey = new Map(catalogo.map(p => [`cat:${p.id}`, p]));
+    const piezasCatalogo = [];
+    let mat = 0;
+    let luz = 0;
+    let desg = 0;
+
+    seleccionadas.forEach((sel, key) => {
+      const cat = catPorKey.get(key);
+      if (!cat) return;
+      piezasCatalogo.push({ ...cat, cant: sel.cantidad });
+      mat += (Number(cat.mat) || 0) * sel.cantidad;
+      luz += (Number(cat.luz) || 0) * sel.cantidad;
+      desg += (Number(cat.desg) || 0) * sel.cantidad;
+    });
+
+    const pint = Math.max(0, parseFloat(document.getElementById("ent-pintura")?.value) || 0);
+    const ingreso = Math.max(0, parseFloat(document.getElementById("ent-precio")?.value) || 0);
+    const caja = Number((mat + luz + desg + pint).toFixed(2));
+    const utilidad = Number(Math.max(0, ingreso - caja).toFixed(2));
+    const rep = calcularRepartoPorEtapas(utilidad, ventas, gastos);
+
+    const pA = (rep.sharesActuales.andrea * 100).toFixed(1);
+    const pN = (rep.sharesActuales.nico * 100).toFixed(1);
+    const pM = (rep.sharesActuales.mariana * 100).toFixed(1);
+
+    document.getElementById("ent-res-mat").textContent = fmtDec(mat);
+    document.getElementById("ent-res-luz").textContent = fmtDec(luz);
+    document.getElementById("ent-res-desg").textContent = fmtDec(desg);
+    document.getElementById("ent-res-pint").textContent = fmt(pint);
+    document.getElementById("ent-res-caja").textContent = fmt(caja);
+    document.getElementById("ent-res-util").textContent = fmt(utilidad);
+
+    document.getElementById("ent-lbl-andrea").textContent = `→ Andrea (${pA}%):`;
+    document.getElementById("ent-lbl-nico").textContent = `→ Nico (${pN}%):`;
+    document.getElementById("ent-lbl-mariana").textContent = `→ Mariana (${pM}%):`;
+
+    document.getElementById("ent-res-andrea").textContent = fmt(rep.andrea);
+    document.getElementById("ent-res-nico").textContent = fmt(rep.nico);
+    document.getElementById("ent-res-mariana").textContent = fmt(rep.mariana);
+
+    const avisoEl = document.getElementById("ent-aviso-catalogo");
+    if (avisoEl) {
+      const partePiezas = detalle.includes(" — ") ? detalle.split(" — ")[0] : detalle;
+      const segmentos = partePiezas.split(" + ").map(s => s.trim()).filter(Boolean);
+      const nombresCat = new Set(catalogo.map(p => normalizarTexto(p.nombre)));
+      const sinCatalogo = segmentos.filter(seg => {
+        const m = seg.match(/^(\d+)\s*x\s+(.+)$/i);
+        return !m || !nombresCat.has(normalizarTexto(m[2].trim()));
+      });
+
+      if (piezasCatalogo.length === 0) {
+        avisoEl.textContent = "⚠️ Ninguna pieza coincidió con el Catálogo; el costo a Caja será $0 salvo pintura extra.";
+        avisoEl.classList.remove("hidden");
+      } else if (sinCatalogo.length > 0) {
+        avisoEl.textContent = `ℹ️ Partes sin costo en Catálogo (se incluirán en la descripción): ${sinCatalogo.join(", ")}`;
+        avisoEl.classList.remove("hidden");
+      } else {
+        avisoEl.textContent = "";
+        avisoEl.classList.add("hidden");
+      }
+    }
+
+    return { piezasCatalogo, mat, luz, desg, pint, ingreso, caja, utilidad, rep };
   }

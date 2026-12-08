@@ -41,28 +41,37 @@
 
   <div class="status-bar" id="status-bar">Sincronizando con Google Sheets...</div>
 
-  <section class="kpis">
-    <div class="kpi">
-      <div class="kpi-label">Deuda Total Pendiente</div>
-      <div class="kpi-val" id="kpi-deuda">$4.545.137</div>
-      <div class="kpi-sub" id="kpi-pct">Etapa 1 (Insumos)</div>
-    </div>
-    <div class="kpi">
-      <div class="kpi-label">Saldo Disponible en Caja</div>
-      <div class="kpi-val text-warning" id="kpi-caja">$27.210</div>
-      <div class="kpi-sub" id="kpi-caja-detalle">Ahorrado: $27.210 | Gastado caja: $0</div>
-    </div>
-    <div class="kpi">
-      <div class="kpi-label">Abonado a Socios</div>
-      <div class="kpi-val text-success" id="kpi-abonado">$102.790</div>
-      <div class="kpi-sub">Acumulado histórico</div>
-    </div>
-    <div class="kpi">
-      <div class="kpi-label">Ganancia Libre Empresa</div>
-      <div class="kpi-val text-primary" id="kpi-libre">$0</div>
-      <div class="kpi-sub">Disponible tras pagar deudas</div>
-    </div>
-  </section>
+  <details id="balance-desplegable" class="balance-accordion">
+    <summary class="balance-summary">
+      <div class="balance-summary-left">
+        <span class="balance-title">📊 Balance General</span>
+        <span class="balance-mini-preview" id="balance-mini-preview">Caja: $27.210 · Deuda: $4.545.137</span>
+      </div>
+      <span class="balance-chevron" aria-hidden="true">▾</span>
+    </summary>
+    <section class="kpis">
+      <div class="kpi">
+        <div class="kpi-label">Deuda Total Pendiente</div>
+        <div class="kpi-val" id="kpi-deuda">$4.545.137</div>
+        <div class="kpi-sub" id="kpi-pct">Etapa 1 (Insumos)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Saldo Disponible en Caja</div>
+        <div class="kpi-val text-warning" id="kpi-caja">$27.210</div>
+        <div class="kpi-sub" id="kpi-caja-detalle">Ahorrado: $27.210 | Gastado caja: $0</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Abonado a Socios</div>
+        <div class="kpi-val text-success" id="kpi-abonado">$102.790</div>
+        <div class="kpi-sub">Acumulado histórico</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Ganancia Libre Empresa</div>
+        <div class="kpi-val text-primary" id="kpi-libre">$0</div>
+        <div class="kpi-sub">Disponible tras pagar deudas</div>
+      </div>
+    </section>
+  </details>
 
   <!-- PESTAÑA 1: VENTAS -->
   <main id="tab-ventas" class="tab-content active">
@@ -294,6 +303,10 @@
         <div class="subtitle" id="crono-rango-semana">Semana actual</div>
       </div>
       <div class="card-header-actions">
+        <div class="crono-view-switch" role="group" aria-label="Vista del cronograma">
+          <button type="button" class="crono-view-btn" data-crono-vista="dia">Agenda (Día)</button>
+          <button type="button" class="crono-view-btn" data-crono-vista="semana">Semana</button>
+        </div>
         <div class="crono-nav-group">
           <button type="button" class="btn btn-outline btn-sm" id="btn-crono-prev" title="Semana anterior">‹</button>
           <button type="button" class="btn btn-outline btn-sm" id="btn-crono-hoy">Hoy</button>
@@ -461,10 +474,15 @@
         <div id="crono-alerta-choque" class="crono-warn-box hidden"></div>
       </div>
       <div>
-        <label for="crono-filamento">Filamento (opcional)</label>
-        <select id="crono-filamento">
-          <option value="">— Sin especificar —</option>
-        </select>
+        <label for="btn-crono-filamento">Filamento (opcional)</label>
+        <input type="hidden" id="crono-filamento" value="" />
+        <div id="crono-filamento-dropdown" class="searchable-dropdown">
+          <button type="button" id="btn-crono-filamento" class="filamento-select-btn" aria-expanded="false">
+            <span id="crono-filamento-display" class="filamento-display">— Sin especificar —</span>
+            <span class="filamento-caret" aria-hidden="true">▾</span>
+          </button>
+          <div id="crono-filamento-opciones" class="checklist-dropdown filamento-dropdown hidden"></div>
+        </div>
       </div>
       <div>
         <label for="crono-gramos">Gramos estimados (g)</label>
@@ -498,6 +516,46 @@
           <button type="button" class="btn btn-outline" data-close-modal="modal-cronograma">Cancelar</button>
           <button type="submit" id="btn-submit-crono" class="btn btn-primary">Agendar Impresión</button>
         </div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL: CONFIRMAR ENTREGA Y REGISTRAR VENTA -->
+<div id="modal-entregar-pedido" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-ent-titulo">
+  <div class="modal-card">
+    <div class="modal-header">
+      <h3 id="modal-ent-titulo">💰 Confirmar Entrega y Registrar Venta</h3>
+      <button type="button" class="modal-close" data-close-modal="modal-entregar-pedido" aria-label="Cerrar">&times;</button>
+    </div>
+    <form id="form-entregar-pedido">
+      <div id="ent-pedido-info" class="edit-ref-box"></div>
+      <div id="ent-aviso-catalogo" class="crono-warn-box hidden" style="margin-bottom: 10px;"></div>
+      <div class="row-2">
+        <div>
+          <label for="ent-pintura">Pintura extra (COP)</label>
+          <input type="number" id="ent-pintura" value="0" min="0" step="100" />
+        </div>
+        <div>
+          <label for="ent-precio">Precio cobrado al cliente (COP)</label>
+          <input type="number" id="ent-precio" value="0" min="0" step="500" required />
+        </div>
+      </div>
+      <div class="preview-box">
+        <div class="preview-line"><span>• Material total:</span> <span id="ent-res-mat">$0</span></div>
+        <div class="preview-line"><span>• Energía (Luz) total:</span> <span id="ent-res-luz">$0</span></div>
+        <div class="preview-line"><span>• Desgaste máquina total:</span> <span id="ent-res-desg">$0</span></div>
+        <div class="preview-line"><span>• Pintura total:</span> <span id="ent-res-pint">$0</span></div>
+        <div class="preview-line total text-warning"><span>Total a Caja (Insumos):</span> <span id="ent-res-caja">$0</span></div>
+        <div class="preview-line total text-success"><span>Utilidad a Repartir:</span> <span id="ent-res-util">$0</span></div>
+        <hr class="divider" />
+        <div class="preview-line"><span id="ent-lbl-andrea">→ Andrea:</span> <strong id="ent-res-andrea">$0</strong></div>
+        <div class="preview-line"><span id="ent-lbl-nico">→ Nico:</span> <strong id="ent-res-nico">$0</strong></div>
+        <div class="preview-line"><span id="ent-lbl-mariana">→ Mariana:</span> <strong id="ent-res-mariana">$0</strong></div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-outline" data-close-modal="modal-entregar-pedido">Cancelar</button>
+        <button type="submit" class="btn btn-primary">Confirmar Entrega y Guardar Venta</button>
       </div>
     </form>
   </div>
