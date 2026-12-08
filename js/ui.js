@@ -5,6 +5,8 @@ import {
   obtenerLunesSemana,
   parseFechaLocalISO,
   normalizarFechaISO,
+  fechaLocalAISO,
+  sumarDiasISO,
   dividirBloquesImpresion,
   formatearDuracion,
   normalizarHoraInput,
@@ -186,33 +188,63 @@ export function renderCatalogo(catalogo, filtroTexto = "") {
     .join("");
 }
 
-export function renderGastos(gastos) {
+export function renderGastos(gastos, filtroTexto = "", filtroOrigen = "TODOS") {
   const tbody = document.getElementById("tabla-gastos");
+  if (!tbody) return;
+
   if (gastos.length === 0) {
     tbody.innerHTML = `<tr><td colspan="6" class="empty-cell">No hay gastos ni aportes registrados todavía.</td></tr>`;
     return;
   }
 
-  tbody.innerHTML = gastos
+  const qNorm = normalizarTexto(String(filtroTexto || "").trim());
+  const filtrados = gastos.filter((g) => {
+    const origenOk =
+      filtroOrigen === "TODOS" ||
+      String(g.pagado_por || "").trim().toLowerCase() === String(filtroOrigen).trim().toLowerCase();
+    if (!origenOk) return false;
+    if (!qNorm) return true;
+    const texto = `${g.concepto || ""} ${g.categoria || ""} ${g.pagado_por || ""} ${g.fecha || ""}`;
+    return normalizarTexto(texto).includes(qNorm);
+  });
+
+  if (filtrados.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-cell">No se encontraron gastos con el filtro aplicado.</td></tr>`;
+    return;
+  }
+
+  const totalMostrado = filtrados.reduce((acc, g) => acc + (Number(g.monto) || 0), 0);
+
+  let filas = filtrados
     .map((g) => {
       const esCaja = String(g.pagado_por).toLowerCase() === "caja";
       const badgeOrigen = esCaja
         ? `<span class="badge-cat">💵 Caja</span>`
-        : `<span class="badge-socio">👤 ${g.pagado_por} (+Deuda)</span>`;
+        : `<span class="badge-socio">👤 ${escapeHtml(g.pagado_por)} (+Deuda)</span>`;
       return `
         <tr>
-          <td>${g.fecha}</td>
-          <td><strong>${g.concepto}</strong></td>
-          <td>${g.categoria}</td>
+          <td>${escapeHtml(g.fecha)}</td>
+          <td><strong>${escapeHtml(g.concepto)}</strong></td>
+          <td>${escapeHtml(g.categoria)}</td>
           <td>${badgeOrigen}</td>
           <td class="num font-bold ${esCaja ? "text-danger" : "text-primary"}">
             ${esCaja ? "-" : "+"}${fmt(g.monto)}
           </td>
-          <td class="num"><button class="btn btn-danger" data-delete-sheet="Gastos" data-delete-id="${g.id}">X</button></td>
+          <td class="num"><button class="btn btn-danger" data-delete-sheet="Gastos" data-delete-id="${escapeHtml(g.id)}">X</button></td>
         </tr>
       `;
     })
     .join("");
+
+  filas += `
+    <tr>
+      <td colspan="6" class="table-footer-note">
+        Mostrando ${filtrados.length} registro(s) · Total: <strong>${fmt(totalMostrado)}</strong>
+      </td>
+    </tr>
+  `;
+
+  tbody.innerHTML = filas;
 }
 
 export function renderPedido(pedidoActual, ventas, gastos) {
@@ -275,7 +307,7 @@ export function renderPreviewPedido(pedidoActual, ventas, gastos) {
   document.getElementById("res-mariana").textContent = fmt(rep.mariana);
 }
 
-export function renderDashboard(ventas, gastos) {
+export function renderDashboard(ventas, gastos, opcionesVentas = {}) {
   const resumen = calcularResumenGlobal(ventas, gastos);
 
   const miniPreview = document.getElementById("balance-mini-preview");
@@ -316,27 +348,60 @@ export function renderDashboard(ventas, gastos) {
     })
     .join("");
 
-  const tbody = document.getElementById("tabla-historial");
-  const ultimasVentas = ventas.slice(0, CONFIG.MAX_VENTAS_VISIBLES);
+  const query = String(opcionesVentas?.query || "").trim();
+  const mostrarTodas = Boolean(opcionesVentas?.mostrarTodas);
 
-  let filas = ultimasVentas
+  const btnTodas = document.getElementById("btn-toggle-todas-ventas");
+  if (btnTodas) {
+    btnTodas.textContent = mostrarTodas
+      ? "Ver últimas 5"
+      : `Ver todas (${ventas.length})`;
+  }
+
+  const qNorm = normalizarTexto(query);
+  const ventasFiltradas = qNorm
+    ? ventas.filter((v) => normalizarTexto(`${v.detalle || ""} ${v.fecha || ""}`).includes(qNorm))
+    : ventas;
+
+  const tbody = document.getElementById("tabla-historial");
+  if (!tbody) return;
+
+  if (ventasFiltradas.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="8" class="empty-cell">${qNorm ? `No se encontraron ventas para "${escapeHtml(query)}".` : "No hay ventas registradas todavía."}</td></tr>`;
+    return;
+  }
+
+  const visibles = qNorm || mostrarTodas
+    ? ventasFiltradas
+    : ventasFiltradas.slice(0, CONFIG.MAX_VENTAS_VISIBLES);
+
+  let filas = visibles
     .map(
       (v) => `
       <tr>
-        <td>${v.fecha}</td>
-        <td><strong>${v.detalle}</strong></td>
+        <td>${escapeHtml(v.fecha)}</td>
+        <td><strong>${escapeHtml(v.detalle)}</strong></td>
         <td class="num">${fmt(v.ingreso)}</td>
         <td class="num text-warning">${fmt(v.caja)}</td>
         <td class="num">${fmt(v.andrea)}</td>
         <td class="num">${fmt(v.nico)}</td>
         <td class="num">${fmt(v.mariana)}</td>
-        <td class="num"><button class="btn btn-danger" data-delete-sheet="Ventas" data-delete-id="${v.id}">X</button></td>
+        <td class="num"><button class="btn btn-danger" data-delete-sheet="Ventas" data-delete-id="${escapeHtml(v.id)}">X</button></td>
       </tr>
     `
     )
     .join("");
 
-  if (ventas.length > CONFIG.MAX_VENTAS_VISIBLES) {
+  if (qNorm || mostrarTodas) {
+    const totalVentasVisibles = visibles.reduce((acc, v) => acc + (Number(v.ingreso) || 0), 0);
+    filas += `
+      <tr>
+        <td colspan="8" class="table-footer-note">
+          Mostrando ${visibles.length} venta(s) · Total vendido: <strong>${fmt(totalVentasVisibles)}</strong>
+        </td>
+      </tr>
+    `;
+  } else if (ventas.length > CONFIG.MAX_VENTAS_VISIBLES) {
     filas += `
       <tr>
         <td colspan="8" class="table-footer-note">
@@ -349,9 +414,20 @@ export function renderDashboard(ventas, gastos) {
   tbody.innerHTML = filas;
 }
 
-export function renderInventario(items = [], filtro = "TODOS", onGuardarCantidad) {
+export function renderInventario(items = [], filtro = "TODOS", onGuardarCantidad, opciones = {}) {
     const contenedor = document.getElementById("lista-inventario");
     if (!contenedor) return;
+
+    const totalStockBajo = items.filter((i) => Number(i.cantidad) <= Number(i.minimo)).length;
+    const soloBajo = Boolean(opciones?.soloBajo);
+    const btnStockBajo = document.getElementById("btn-filtro-stock-bajo");
+    if (btnStockBajo) {
+      btnStockBajo.textContent = totalStockBajo > 0
+        ? `⚠️ Stock bajo (${totalStockBajo})`
+        : "⚠️ Stock bajo";
+      btnStockBajo.classList.toggle("is-active", soloBajo);
+      btnStockBajo.setAttribute("aria-pressed", soloBajo ? "true" : "false");
+    }
 
     const gridColores = document.getElementById("grid-colores-filamento");
     if (gridColores) {
@@ -371,13 +447,17 @@ export function renderInventario(items = [], filtro = "TODOS", onGuardarCantidad
         }).join("")
         : `<p class="subtitle">Aún no hay filamentos registrados.</p>`;
     }
-  
-    const filtrados = filtro === "TODOS"
-      ? items
-      : items.filter(i => i.categoria === filtro);
+
+    const qNorm = normalizarTexto(String(opciones?.query || "").trim());
+    const filtrados = items.filter((i) => {
+      if (filtro !== "TODOS" && i.categoria !== filtro) return false;
+      if (soloBajo && Number(i.cantidad) > Number(i.minimo)) return false;
+      if (qNorm && !normalizarTexto(`${i.nombre || ""} ${i.categoria || ""}`).includes(qNorm)) return false;
+      return true;
+    });
   
     if (!filtrados.length) {
-      contenedor.innerHTML = `<p class="subtitle">No hay ítems registrados en esta categoría.</p>`;
+      contenedor.innerHTML = `<p class="subtitle">No hay ítems que coincidan con el filtro seleccionado.</p>`;
       return;
     }
   
@@ -411,10 +491,17 @@ export function renderInventario(items = [], filtro = "TODOS", onGuardarCantidad
             </div>
             <button type="button" class="btn-mini btn-undo" title="Deshacer cambios" aria-label="Deshacer cambios" disabled>↩</button>
             <button type="button" class="btn-mini btn-accept" title="Aceptar cambios" aria-label="Aceptar cambios" disabled>✓</button>
+            <button type="button" class="btn-mini btn-edit-inv" data-edit-inv="${escapeHtml(item.id)}" title="Editar ítem" aria-label="Editar ${escapeHtml(item.nombre)}">✏️</button>
           </div>
         </div>
       `;
     }).join("");
+
+    contenedor.querySelectorAll(".btn-edit-inv").forEach(btn => {
+      btn.addEventListener("click", () => {
+        opciones?.onEditar?.(btn.dataset.editInv);
+      });
+    });
   
     contenedor.querySelectorAll(".inv-item").forEach(row => {
       const input = row.querySelector(".inv-qty-input");
@@ -612,57 +699,98 @@ export function renderInventario(items = [], filtro = "TODOS", onGuardarCantidad
     });
   }
   
-  export function renderPedidos(pedidos = [], filtro = "PENDIENTES", onCambiarEstado, onEditarPedido) {
+  export function renderPedidos(pedidos = [], filtro = "PENDIENTES", onCambiarEstado, onEditarPedido, onCopiarWsp) {
     const contenedor = document.getElementById("lista-pedidos");
     if (!contenedor) return;
-  
-    const activos = pedidos.filter(p => p.estado !== "Entregado");
-    const filtrados = (filtro === "PENDIENTES" ? activos : activos.filter(p => p.estado === filtro))
-      .sort((a, b) => new Date(a.fecha_entrega) - new Date(b.fecha_entrega));
-  
+
+    const esHistorialEntregados = filtro === "Entregado";
+    let filtrados = [];
+
+    if (esHistorialEntregados) {
+      filtrados = pedidos
+        .filter(p => p.estado === "Entregado")
+        .sort((a, b) => new Date(b.fecha_entrega) - new Date(a.fecha_entrega));
+    } else {
+      const activos = pedidos.filter(p => p.estado !== "Entregado");
+      filtrados = (filtro === "PENDIENTES" ? activos : activos.filter(p => p.estado === filtro))
+        .sort((a, b) => new Date(a.fecha_entrega) - new Date(b.fecha_entrega));
+    }
+
     if (!filtrados.length) {
-      contenedor.innerHTML = `<p class="subtitle">No hay pedidos pendientes en esta etapa.</p>`;
+      contenedor.innerHTML = `<p class="subtitle">${esHistorialEntregados ? "No hay pedidos entregados todavía." : "No hay pedidos pendientes en esta etapa."}</p>`;
       return;
     }
-  
+
     const claseEstado = {
       "Por imprimir": "estado-imprimir",
       "En pintura": "estado-pintura",
-      "Listo": "estado-listo"
+      "Listo": "estado-listo",
+      "Entregado": "estado-listo"
     };
-  
+
+    const hoyISO = fechaLocalAISO(new Date());
+    const mananaISO = sumarDiasISO(hoyISO, 1);
+
     contenedor.innerHTML = filtrados.map(p => {
-      const saldo = Number(p.total) - Number(p.abono || 0);
+      const total = Number(p.total) || 0;
+      const abono = Number(p.abono || 0);
+      const saldo = total - abono;
       const fechaEntrega = normalizarFechaInput(p.fecha_entrega) || p.fecha_entrega;
+
+      let urgenciaClass = "";
+      let urgenciaBadge = "";
+      if (!esHistorialEntregados && fechaEntrega && /^\d{4}-\d{2}-\d{2}$/.test(fechaEntrega)) {
+        if (fechaEntrega < hoyISO) {
+          urgenciaClass = "pedido-vencido";
+          urgenciaBadge = `<span class="badge-urgencia urg-vencido">⚠️ Vencido</span>`;
+        } else if (fechaEntrega === hoyISO) {
+          urgenciaClass = "pedido-hoy";
+          urgenciaBadge = `<span class="badge-urgencia urg-hoy">⏰ Entrega hoy</span>`;
+        } else if (fechaEntrega === mananaISO) {
+          urgenciaBadge = `<span class="badge-urgencia urg-pronto">📅 Mañana</span>`;
+        }
+      }
+
+      const controlesEstado = esHistorialEntregados
+        ? `<span class="badge-estado estado-listo">💰 Entregado</span>`
+        : `
+            <button type="button" class="btn-mini btn-edit-pedido" data-edit-id="${escapeHtml(p.id)}" title="Editar pedido">✏️ Editar</button>
+            <select class="select-estado" data-id="${escapeHtml(p.id)}" style="width:auto; padding:4px 8px;">
+              <option value="Por imprimir" ${p.estado === "Por imprimir" ? "selected" : ""}>🖨️ Por imprimir</option>
+              <option value="En pintura" ${p.estado === "En pintura" ? "selected" : ""}>🎨 En pintura</option>
+              <option value="Listo" ${p.estado === "Listo" ? "selected" : ""}>✅ Listo</option>
+              <option value="Entregado">💰 Entregado</option>
+            </select>
+          `;
+
       return `
-        <div class="inv-item" style="flex-direction: column; align-items: stretch; gap: 8px;">
+        <div class="inv-item ${urgenciaClass}" style="flex-direction: column; align-items: stretch; gap: 8px;">
           <div class="flex-between">
-            <strong>${escapeHtml(p.cliente)} — Entrega: ${escapeHtml(fechaEntrega)}</strong>
+            <strong>${escapeHtml(p.cliente)} — Entrega: ${escapeHtml(fechaEntrega)}${urgenciaBadge}</strong>
             <span class="badge-estado ${claseEstado[p.estado] || ""}">${escapeHtml(p.estado)}</span>
           </div>
           <div>${escapeHtml(p.detalle_pedido)}</div>
           <div class="flex-between subtitle">
-            <span>Saldo por cobrar: <b>$${saldo.toLocaleString("es-CO")}</b> (Total: $${Number(p.total).toLocaleString("es-CO")})</span>
+            <span>Total: $${total.toLocaleString("es-CO")} · Abono: $${abono.toLocaleString("es-CO")} · Saldo: <b>$${saldo.toLocaleString("es-CO")}</b></span>
             <div class="pedido-actions">
-              <button type="button" class="btn-mini btn-edit-pedido" data-edit-id="${escapeHtml(p.id)}" title="Editar pedido">✏️ Editar</button>
-              <select class="select-estado" data-id="${escapeHtml(p.id)}" style="width:auto; padding:4px 8px;">
-                <option value="Por imprimir" ${p.estado === "Por imprimir" ? "selected" : ""}>🖨️ Por imprimir</option>
-                <option value="En pintura" ${p.estado === "En pintura" ? "selected" : ""}>🎨 En pintura</option>
-                <option value="Listo" ${p.estado === "Listo" ? "selected" : ""}>✅ Listo</option>
-                <option value="Entregado">💰 Entregado</option>
-              </select>
+              <button type="button" class="btn-mini btn-wsp-pedido" data-wsp-id="${escapeHtml(p.id)}" title="Copiar resumen para WhatsApp">📋 WhatsApp</button>
+              ${controlesEstado}
             </div>
           </div>
         </div>
       `;
     }).join("");
-  
+
     contenedor.querySelectorAll(".select-estado").forEach(sel => {
       sel.addEventListener("change", () => onCambiarEstado(sel.dataset.id, sel.value));
     });
 
     contenedor.querySelectorAll(".btn-edit-pedido").forEach(btn => {
       btn.addEventListener("click", () => onEditarPedido?.(btn.dataset.editId));
+    });
+
+    contenedor.querySelectorAll(".btn-wsp-pedido").forEach(btn => {
+      btn.addEventListener("click", () => onCopiarWsp?.(btn.dataset.wspId));
     });
   }
 

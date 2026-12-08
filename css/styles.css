@@ -1761,3 +1761,84 @@
     justify-content: flex-end;
     gap: 6px;
   }
+
+  .btn-filter-alert.is-active {
+    background: #fef2f2;
+    color: var(--danger);
+    border-color: #fca5a5;
+  }
+
+  .calc-helper-box {
+    background: #f8fafc;
+    border: 1px dashed var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+
+  .calc-helper-summary {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--primary);
+    cursor: pointer;
+  }
+
+  .calc-helper-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  @media (max-width: 640px) {
+    .calc-helper-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .inv-item.pedido-vencido {
+    border-left: 4px solid var(--danger);
+    background: #fef2f2;
+  }
+
+  .inv-item.pedido-hoy {
+    border-left: 4px solid var(--warning);
+    background: #fffbeb;
+  }
+
+  .badge-urgencia {
+    display: inline-block;
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    margin-left: 6px;
+  }
+
+  .urg-vencido {
+    background: #fee2e2;
+    color: var(--danger);
+  }
+
+  .urg-hoy {
+    background: #fef3c7;
+    color: #92400e;
+  }
+
+  .urg-pronto {
+    background: #dbeafe;
+    color: #1e40af;
+  }
+
+  .btn-wsp-pedido {
+    font-size: 0.78rem;
+    padding: 4px 8px;
+    background: #ecfdf5;
+    color: #047857;
+    border-color: #a7f3d0;
+  }
+
+  .btn-wsp-pedido:hover {
+    background: var(--success);
+    color: #fff;
+    border-color: var(--success);
+  }

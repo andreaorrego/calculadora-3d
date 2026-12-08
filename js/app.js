@@ -1,5 +1,5 @@
 import { CONFIG } from "./config.js";
-import { calcularRepartoPorEtapas, fmtDec } from "./finance.js";
+import { calcularRepartoPorEtapas, fmt, fmtDec } from "./finance.js";
 import {
   fetchAllData,
   addRowToSheet,
@@ -56,11 +56,54 @@ const state = {
   editandoPedidoId: null,
   editandoCronoId: null,
   editandoCatalogoId: null,
+  editandoInventarioId: null,
   pedidoEntregandoId: null,
+  soloStockBajoInv: false,
+  mostrarTodasVentas: false,
   cronoScrollInicialHecho: false
 };
 
 let cronoAutoTimerId = null;
+
+function renderizarCatalogoActual() {
+  const filtro = document.getElementById("buscar-catalogo")?.value || "";
+  renderCatalogo(state.catalogo, filtro);
+}
+
+function renderizarDashboardActual() {
+  const query = document.getElementById("buscar-ventas")?.value || "";
+  renderDashboard(state.ventas, state.gastos, {
+    query,
+    mostrarTodas: state.mostrarTodasVentas
+  });
+}
+
+function renderizarGastosActual() {
+  const query = document.getElementById("buscar-gastos")?.value || "";
+  const origen = document.getElementById("filtro-gastos-origen")?.value || "TODOS";
+  renderGastos(state.gastos, query, origen);
+}
+
+function renderizarInventarioActual() {
+  const categoria = document.getElementById("filtro-inv")?.value || "TODOS";
+  const query = document.getElementById("buscar-inv")?.value || "";
+  renderInventario(state.inventario, categoria, manejarAjusteStock, {
+    query,
+    soloBajo: state.soloStockBajoInv,
+    onEditar: abrirModalEditarInventario
+  });
+}
+
+function renderizarPedidosActual() {
+  const filtro = document.getElementById("filtro-pedidos")?.value || "PENDIENTES";
+  renderPedidos(
+    state.pedidos,
+    filtro,
+    manejarCambioEstadoPedido,
+    abrirModalEditarPedido,
+    copiarResumenPedidoWhatsApp
+  );
+}
 
 function abrirModal(modalId) {
   const modal = document.getElementById(modalId);
@@ -80,11 +123,13 @@ function cerrarModal(modalId) {
   }
   if (modalId === "modal-entregar-pedido") {
     state.pedidoEntregandoId = null;
-    const filtroPedidosActual = document.getElementById("filtro-pedidos")?.value || "PENDIENTES";
-    renderPedidos(state.pedidos, filtroPedidosActual, manejarCambioEstadoPedido, abrirModalEditarPedido);
+    renderizarPedidosActual();
   }
   if (modalId === "modal-editar-catalogo") {
     state.editandoCatalogoId = null;
+  }
+  if (modalId === "modal-inventario") {
+    state.editandoInventarioId = null;
   }
 }
 
@@ -135,15 +180,12 @@ async function sincronizar() {
     state.pedidos = data.pedidos || [];
     state.cronograma = data.cronograma || [];
 
-    const filtroInvActual = document.getElementById("filtro-inv")?.value || "TODOS";
-    const filtroPedidosActual = document.getElementById("filtro-pedidos")?.value || "PENDIENTES";
-
     renderizarCatalogoActual();
-    renderGastos(state.gastos);
-    renderDashboard(state.ventas, state.gastos);
+    renderizarGastosActual();
+    renderizarDashboardActual();
     renderPreviewPedido(state.pedidoActual, state.ventas, state.gastos);
-    renderInventario(state.inventario, filtroInvActual, manejarAjusteStock);
-    renderPedidos(state.pedidos, filtroPedidosActual, manejarCambioEstadoPedido, abrirModalEditarPedido);
+    renderizarInventarioActual();
+    renderizarPedidosActual();
     renderizarVistaCronograma();
     await sincronizarEstadosAutomaticosCronograma();
 
@@ -209,12 +251,11 @@ async function manejarEliminacion(sheet, id) {
           }
         }
   
-        const filtroActual = document.getElementById("filtro-inv")?.value || "TODOS";
-        renderInventario(state.inventario, filtroActual, manejarAjusteStock);
+        renderizarInventarioActual();
       }
   
       state.ventas = state.ventas.filter((v) => String(v.id).trim() !== String(id).trim());
-      renderDashboard(state.ventas, state.gastos);
+      renderizarDashboardActual();
       renderPreviewPedido(state.pedidoActual, state.ventas, state.gastos);
     } else if (sheet === "Catalogo") {
       state.catalogo = state.catalogo.filter((p) => String(p.id).trim() !== String(id).trim());
@@ -222,8 +263,8 @@ async function manejarEliminacion(sheet, id) {
     } else if (sheet === "Gastos") {
       urlDestino = CONFIG.GASTOS_URL;
       state.gastos = state.gastos.filter((g) => String(g.id).trim() !== String(id).trim());
-      renderGastos(state.gastos);
-      renderDashboard(state.ventas, state.gastos);
+      renderizarGastosActual();
+      renderizarDashboardActual();
       renderPreviewPedido(state.pedidoActual, state.ventas, state.gastos);
     }
   
@@ -311,50 +352,13 @@ function registrarVenta() {
       }
     }
   
-    const filtroActual = document.getElementById("filtro-inv")?.value || "TODOS";
-    renderInventario(state.inventario, filtroActual, manejarAjusteStock);
+    renderizarInventarioActual();
   
     state.pedidoActual = [];
     document.getElementById("pintura-extra").value = 0;
     renderPedido(state.pedidoActual, state.ventas, state.gastos);
     guardarEnSheets(CONFIG.SHEETS_URL, { sheet: "Ventas", action: "add", row });
   }
-
-function agregarPiezaCatalogo() {
-  const nombre = document.getElementById("cat-nombre").value.trim();
-  const mat = parseFloat(document.getElementById("cat-mat").value) || 0;
-  const luz = parseFloat(document.getElementById("cat-luz").value) || 0;
-  const desg = parseFloat(document.getElementById("cat-desg").value) || 0;
-  const sugerido = parseFloat(document.getElementById("cat-sug").value) || 0;
-  if (!nombre) return alert("Escribe un nombre para la pieza.");
-
-  const row = { id: "p_" + Date.now(), nombre, mat, luz, desg, sugerido };
-  document.getElementById("cat-nombre").value = "";
-  document.getElementById("cat-mat").value = "";
-  document.getElementById("cat-luz").value = "";
-  document.getElementById("cat-desg").value = "";
-  document.getElementById("cat-sug").value = "";
-  guardarEnSheets(CONFIG.SHEETS_URL, { sheet: "Catalogo", action: "add", row });
-}
-
-function registrarGasto() {
-  const concepto = document.getElementById("gas-concepto").value.trim();
-  const categoria = document.getElementById("gas-categoria").value;
-  const monto = parseFloat(document.getElementById("gas-monto").value) || 0;
-  const pagado_por = document.getElementById("gas-origen").value;
-  if (!concepto || monto <= 0) return alert("Escribe una descripción y un valor mayor a $0.");
-
-  const ahora = new Date();
-  const fecha =
-    ahora.toLocaleDateString("es-CO", { day: "2-digit", month: "short" }) +
-    " " +
-    ahora.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
-
-  const row = { id: "g_" + Date.now(), fecha, concepto, categoria, monto, pagado_por };
-  document.getElementById("gas-concepto").value = "";
-  document.getElementById("gas-monto").value = "";
-  guardarEnSheets(CONFIG.GASTOS_URL, { sheet: "Gastos", action: "add", row });
-}
 
 function copiarResumen() {
   const deuda = document.getElementById("kpi-deuda").textContent;
@@ -365,14 +369,72 @@ function copiarResumen() {
   showToast("Resumen copiado al portapapeles");
 }
 
+function copiarResumenPedidoWhatsApp(id) {
+  const p = state.pedidos.find((ped) => String(ped.id) === String(id));
+  if (!p) return;
+  const total = Number(p.total) || 0;
+  const abono = Number(p.abono || 0);
+  const saldo = total - abono;
+  const fechaEntrega = normalizarFechaInput(p.fecha_entrega) || p.fecha_entrega;
+
+  const texto = [
+    `📦 *Resumen de tu pedido 3D*`,
+    `• Cliente: ${p.cliente || ""}`,
+    `• Detalle: ${p.detalle_pedido || ""}`,
+    `• Fecha de entrega: ${fechaEntrega}`,
+    `• Total: ${fmt(total)}`,
+    `• Abono recibido: ${fmt(abono)}`,
+    `• Saldo pendiente: ${fmt(saldo)}`
+  ].join("\n");
+
+  navigator.clipboard.writeText(texto);
+  showToast("Resumen del pedido copiado para WhatsApp");
+}
+
 async function manejarAjusteStock(id, nuevaCantidad) {
   const item = state.inventario.find((i) => String(i.id) === String(id));
   if (!item) return;
-  const filtroActual = document.getElementById("filtro-inv")?.value || "TODOS";
   item.cantidad = Math.max(0, Number(nuevaCantidad));
-  renderInventario(state.inventario, filtroActual, manejarAjusteStock);
+  renderizarInventarioActual();
   showToast("Stock actualizado");
   await guardarItemInventario({ tipo: "ajustar", id: item.id, cantidad: item.cantidad });
+}
+
+function abrirModalNuevoInventario() {
+  const formInv = document.getElementById("form-inventario");
+  if (!formInv) return;
+  state.editandoInventarioId = null;
+  formInv.reset();
+  document.getElementById("inv-color").value = "#ffffff";
+  document.getElementById("inv-minimo").value = 100;
+  document.getElementById("modal-inv-titulo").textContent = "📦 Nuevo Ítem de Inventario";
+  document.getElementById("btn-submit-inv").textContent = "Guardar en Inventario";
+  document.getElementById("btn-eliminar-inv")?.classList.add("hidden");
+  abrirModal("modal-inventario");
+  document.getElementById("inv-nombre")?.focus();
+}
+
+function abrirModalEditarInventario(id) {
+  const item = state.inventario.find((i) => String(i.id) === String(id));
+  const formInv = document.getElementById("form-inventario");
+  if (!item || !formInv) return;
+
+  state.editandoInventarioId = item.id;
+  formInv.reset();
+
+  document.getElementById("inv-categoria").value = item.categoria || "Filamento";
+  document.getElementById("inv-color").value = item.color_hex || "#ffffff";
+  document.getElementById("inv-nombre").value = item.nombre || "";
+  document.getElementById("inv-cantidad").value = Number(item.cantidad) || 0;
+  document.getElementById("inv-unidad").value = item.unidad || "g";
+  document.getElementById("inv-minimo").value = Number(item.minimo) || 0;
+
+  document.getElementById("modal-inv-titulo").textContent = "✏️ Editar Ítem de Inventario";
+  document.getElementById("btn-submit-inv").textContent = "Guardar Cambios";
+  document.getElementById("btn-eliminar-inv")?.classList.remove("hidden");
+
+  abrirModal("modal-inventario");
+  document.getElementById("inv-nombre")?.focus();
 }
 
 let ultimoTotalSugeridoPedido = null;
@@ -407,9 +469,8 @@ async function manejarCambioEstadoPedido(id, nuevoEstado) {
     abrirModalEntregarPedido(id);
     return;
   }
-  const filtroActual = document.getElementById("filtro-pedidos")?.value || "PENDIENTES";
   pedido.estado = nuevoEstado;
-  renderPedidos(state.pedidos, filtroActual, manejarCambioEstadoPedido, abrirModalEditarPedido);
+  renderizarPedidosActual();
   await guardarPedido({ tipo: "estado", id: pedido.id, estado: nuevoEstado });
 }
 
@@ -610,9 +671,34 @@ function renderizarVistaCronograma() {
   );
 }
 
+async function ofrecerDescuentoFilamentoSiTermino(item, estadoAnterior) {
+  if (!item || estadoAnterior === "Terminado" || item.estado !== "Terminado") return;
+  const filamentoNombre = String(item.filamento || "").trim();
+  const gramos = Number(item.gramos || 0);
+  if (!filamentoNombre || gramos <= 0) return;
+
+  const itemInv = state.inventario.find(
+    (inv) =>
+      inv.categoria === "Filamento" &&
+      inv.nombre.trim().toLowerCase() === filamentoNombre.toLowerCase()
+  );
+  if (!itemInv) return;
+
+  const actual = Number(itemInv.cantidad) || 0;
+  const restante = Math.max(0, actual - gramos);
+  const msg = `La impresión "${item.titulo}" terminó.\n¿Descontar ${gramos} ${itemInv.unidad || "g"} de "${itemInv.nombre}" del inventario?\n(${actual} → ${restante} ${itemInv.unidad || "g"})`;
+  if (!confirm(msg)) return;
+
+  itemInv.cantidad = restante;
+  renderizarInventarioActual();
+  showToast(`Descontados ${gramos} ${itemInv.unidad || "g"} de ${itemInv.nombre}`);
+  await guardarItemInventario({ tipo: "ajustar", id: itemInv.id, cantidad: itemInv.cantidad });
+}
+
 async function manejarCambioEstadoRapidoCronograma(id, nuevoEstado) {
   const item = state.cronograma.find((c) => String(c.id) === String(id));
   if (!item) return;
+  const estadoAnterior = item.estado;
   item.estado = nuevoEstado;
   renderizarVistaCronograma();
   showToast("Estado de impresión actualizado");
@@ -624,6 +710,7 @@ async function manejarCambioEstadoRapidoCronograma(id, nuevoEstado) {
       hora_inicio: normalizarHoraInput(item.hora_inicio)
     }
   });
+  await ofrecerDescuentoFilamentoSiTermino(item, estadoAnterior);
 }
 
 async function sincronizarEstadosAutomaticosCronograma() {
@@ -784,17 +871,40 @@ function abrirModalEditarCronograma(id) {
   document.getElementById("crono-titulo")?.focus();
 }
 
-function renderizarCatalogoActual() {
-  const filtro = document.getElementById("buscar-catalogo")?.value || "";
-  renderCatalogo(state.catalogo, filtro);
-}
-
 function actualizarPreviewCostoCatalogo() {
   const mat = parseFloat(document.getElementById("edit-cat-mat")?.value) || 0;
   const luz = parseFloat(document.getElementById("edit-cat-luz")?.value) || 0;
   const desg = parseFloat(document.getElementById("edit-cat-desg")?.value) || 0;
   const preview = document.getElementById("edit-cat-costo-preview");
   if (preview) preview.textContent = fmtDec(mat + luz + desg);
+}
+
+function obtenerTarifas3D() {
+  const t = CONFIG?.TARIFAS_3D || {};
+  return {
+    precioFilamentoKg: Number(t.precioFilamentoKg) || 75000,
+    luzPorHora: Number(t.luzPorHora) || 85,
+    desgastePorHora: Number(t.desgastePorHora) || 400,
+    multiplicadorSugerido: Number(t.multiplicadorSugerido) || 3
+  };
+}
+
+function abrirModalNuevoCatalogo() {
+  const form = document.getElementById("form-editar-catalogo");
+  if (!form) return;
+
+  state.editandoCatalogoId = null;
+  form.reset();
+  const tarifas = obtenerTarifas3D();
+  document.getElementById("calc-cat-precio-kg").value = tarifas.precioFilamentoKg;
+  const calcDetails = document.getElementById("cat-calc-details");
+  if (calcDetails) calcDetails.open = false;
+
+  document.getElementById("modal-edit-cat-titulo").textContent = "➕ Nueva Pieza en el Catálogo";
+  document.getElementById("btn-submit-cat").textContent = "Guardar Pieza";
+  actualizarPreviewCostoCatalogo();
+  abrirModal("modal-editar-catalogo");
+  document.getElementById("edit-cat-nombre")?.focus();
 }
 
 function abrirModalEditarCatalogo(id) {
@@ -804,6 +914,10 @@ function abrirModalEditarCatalogo(id) {
 
   state.editandoCatalogoId = pieza.id;
   form.reset();
+  const tarifas = obtenerTarifas3D();
+  document.getElementById("calc-cat-precio-kg").value = tarifas.precioFilamentoKg;
+  const calcDetails = document.getElementById("cat-calc-details");
+  if (calcDetails) calcDetails.open = false;
 
   document.getElementById("edit-cat-nombre").value = pieza.nombre || "";
   document.getElementById("edit-cat-mat").value = Number(pieza.mat) || 0;
@@ -811,6 +925,8 @@ function abrirModalEditarCatalogo(id) {
   document.getElementById("edit-cat-desg").value = Number(pieza.desg) || 0;
   document.getElementById("edit-cat-sug").value = Number(pieza.sugerido) || 0;
 
+  document.getElementById("modal-edit-cat-titulo").textContent = "✏️ Editar Pieza del Catálogo";
+  document.getElementById("btn-submit-cat").textContent = "Guardar Cambios";
   actualizarPreviewCostoCatalogo();
   abrirModal("modal-editar-catalogo");
   document.getElementById("edit-cat-nombre")?.focus();
@@ -821,8 +937,6 @@ function initEventListeners() {
   document.getElementById("btn-agregar-pedido").addEventListener("click", agregarAlPedido);
   document.getElementById("btn-registrar-venta").addEventListener("click", registrarVenta);
   document.getElementById("btn-copiar-resumen").addEventListener("click", copiarResumen);
-  document.getElementById("btn-agregar-catalogo").addEventListener("click", agregarPiezaCatalogo);
-  document.getElementById("btn-registrar-gasto").addEventListener("click", registrarGasto);
 
   document.getElementById("pintura-extra").addEventListener("input", () =>
     renderPreviewPedido(state.pedidoActual, state.ventas, state.gastos)
@@ -874,8 +988,40 @@ function initEventListeners() {
     }
   });
 
+  // --- EVENTOS VENTAS HISTORIAL ---
+  document.getElementById("buscar-ventas")?.addEventListener("input", renderizarDashboardActual);
+  document.getElementById("btn-toggle-todas-ventas")?.addEventListener("click", () => {
+    state.mostrarTodasVentas = !state.mostrarTodasVentas;
+    renderizarDashboardActual();
+  });
+
   // --- EVENTOS CATÁLOGO ---
   document.getElementById("buscar-catalogo")?.addEventListener("input", renderizarCatalogoActual);
+  document.getElementById("btn-abrir-modal-cat")?.addEventListener("click", abrirModalNuevoCatalogo);
+
+  document.getElementById("btn-aplicar-calc-cat")?.addEventListener("click", () => {
+    const gramos = Math.max(0, parseFloat(document.getElementById("calc-cat-gramos")?.value) || 0);
+    const horas = Math.max(0, parseFloat(document.getElementById("calc-cat-horas")?.value) || 0);
+    const precioKg = Math.max(0, parseFloat(document.getElementById("calc-cat-precio-kg")?.value) || 0);
+
+    if (gramos <= 0 && horas <= 0) {
+      alert("Ingresa gramos de filamento o tiempo de impresión en horas.");
+      document.getElementById("calc-cat-gramos")?.focus();
+      return;
+    }
+
+    const tarifas = obtenerTarifas3D();
+    const mat = Number(((gramos / 1000) * precioKg).toFixed(2));
+    const luz = Number((horas * tarifas.luzPorHora).toFixed(2));
+    const desg = Number((horas * tarifas.desgastePorHora).toFixed(2));
+    const sug = Math.round(((mat + luz + desg) * tarifas.multiplicadorSugerido) / 500) * 500;
+
+    document.getElementById("edit-cat-mat").value = mat;
+    document.getElementById("edit-cat-luz").value = luz;
+    document.getElementById("edit-cat-desg").value = desg;
+    document.getElementById("edit-cat-sug").value = sug;
+    actualizarPreviewCostoCatalogo();
+  });
 
   ["edit-cat-mat", "edit-cat-luz", "edit-cat-desg"].forEach((elId) => {
     document.getElementById(elId)?.addEventListener("input", actualizarPreviewCostoCatalogo);
@@ -885,11 +1031,6 @@ function initEventListeners() {
   if (formEditCat) {
     formEditCat.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const pieza = state.catalogo.find(
-        (p) => String(p.id).trim() === String(state.editandoCatalogoId).trim()
-      );
-      if (!pieza) return;
-
       const nombre = document.getElementById("edit-cat-nombre").value.trim();
       if (!nombre) {
         alert("Escribe un nombre para la pieza.");
@@ -897,12 +1038,35 @@ function initEventListeners() {
         return;
       }
 
-      pieza.nombre = nombre;
-      pieza.mat = parseFloat(document.getElementById("edit-cat-mat").value) || 0;
-      pieza.luz = parseFloat(document.getElementById("edit-cat-luz").value) || 0;
-      pieza.desg = parseFloat(document.getElementById("edit-cat-desg").value) || 0;
-      pieza.sugerido = parseFloat(document.getElementById("edit-cat-sug").value) || 0;
+      const campos = {
+        nombre,
+        mat: parseFloat(document.getElementById("edit-cat-mat").value) || 0,
+        luz: parseFloat(document.getElementById("edit-cat-luz").value) || 0,
+        desg: parseFloat(document.getElementById("edit-cat-desg").value) || 0,
+        sugerido: parseFloat(document.getElementById("edit-cat-sug").value) || 0
+      };
 
+      if (state.editandoCatalogoId === null) {
+        const nuevaPieza = { id: "p_" + Date.now(), ...campos };
+        state.catalogo.push(nuevaPieza);
+        renderizarCatalogoActual();
+        formEditCat.reset();
+        cerrarModal("modal-editar-catalogo");
+        showToast("Pieza agregada al catálogo");
+        await guardarEnSheets(CONFIG.SHEETS_URL, {
+          sheet: "Catalogo",
+          action: "add",
+          row: nuevaPieza
+        });
+        return;
+      }
+
+      const pieza = state.catalogo.find(
+        (p) => String(p.id).trim() === String(state.editandoCatalogoId).trim()
+      );
+      if (!pieza) return;
+
+      Object.assign(pieza, campos);
       state.pedidoActual = state.pedidoActual.map((item) =>
         String(item.id).trim() === String(pieza.id).trim()
           ? { ...pieza, cant: item.cant }
@@ -930,6 +1094,49 @@ function initEventListeners() {
     });
   }
 
+  // --- EVENTOS GASTOS ---
+  document.getElementById("buscar-gastos")?.addEventListener("input", renderizarGastosActual);
+  document.getElementById("filtro-gastos-origen")?.addEventListener("change", renderizarGastosActual);
+
+  const formGasto = document.getElementById("form-gasto");
+  document.getElementById("btn-abrir-modal-gasto")?.addEventListener("click", () => {
+    if (!formGasto) return;
+    formGasto.reset();
+    abrirModal("modal-gasto");
+    document.getElementById("gas-concepto")?.focus();
+  });
+
+  if (formGasto) {
+    formGasto.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const concepto = document.getElementById("gas-concepto").value.trim();
+      const categoria = document.getElementById("gas-categoria").value;
+      const monto = parseFloat(document.getElementById("gas-monto").value) || 0;
+      const pagado_por = document.getElementById("gas-origen").value;
+      if (!concepto || monto <= 0) {
+        alert("Escribe una descripción y un valor mayor a $0.");
+        return;
+      }
+
+      const ahora = new Date();
+      const fecha =
+        ahora.toLocaleDateString("es-CO", { day: "2-digit", month: "short" }) +
+        " " +
+        ahora.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
+
+      const row = { id: "g_" + Date.now(), fecha, concepto, categoria, monto, pagado_por };
+      state.gastos.unshift(row);
+      renderizarGastosActual();
+      renderizarDashboardActual();
+      renderPreviewPedido(state.pedidoActual, state.ventas, state.gastos);
+
+      formGasto.reset();
+      cerrarModal("modal-gasto");
+      showToast("Gasto registrado");
+      await guardarEnSheets(CONFIG.GASTOS_URL, { sheet: "Gastos", action: "add", row });
+    });
+  }
+
   // --- EVENTOS MODALES ---
   document.querySelectorAll("[data-close-modal]").forEach((btn) => {
     btn.addEventListener("click", () => cerrarModal(btn.dataset.closeModal));
@@ -954,18 +1161,31 @@ function initEventListeners() {
   const btnAbrirModalInv = document.getElementById("btn-abrir-modal-inv");
 
   if (btnAbrirModalInv && formInv) {
-    btnAbrirModalInv.addEventListener("click", () => {
-      formInv.reset();
-      abrirModal("modal-inventario");
-      document.getElementById("inv-nombre")?.focus();
-    });
+    btnAbrirModalInv.addEventListener("click", abrirModalNuevoInventario);
   }
+
+  document.getElementById("buscar-inv")?.addEventListener("input", renderizarInventarioActual);
+
+  document.getElementById("btn-filtro-stock-bajo")?.addEventListener("click", () => {
+    state.soloStockBajoInv = !state.soloStockBajoInv;
+    renderizarInventarioActual();
+  });
+
+  document.getElementById("btn-eliminar-inv")?.addEventListener("click", async () => {
+    if (state.editandoInventarioId === null) return;
+    if (!confirm("¿Eliminar este ítem del inventario?")) return;
+    const id = state.editandoInventarioId;
+    state.inventario = state.inventario.filter((i) => String(i.id) !== String(id));
+    renderizarInventarioActual();
+    cerrarModal("modal-inventario");
+    showToast("Ítem eliminado del inventario");
+    await deleteRowFromSheet(CONFIG.SHEETS_URL, "Inventario", id);
+  });
 
   if (formInv) {
     formInv.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const nuevo = {
-        id: Date.now().toString(),
+      const campos = {
         categoria: document.getElementById("inv-categoria").value,
         nombre: document.getElementById("inv-nombre").value.trim(),
         cantidad: Number(document.getElementById("inv-cantidad").value),
@@ -973,8 +1193,25 @@ function initEventListeners() {
         minimo: Number(document.getElementById("inv-minimo").value || 0),
         color_hex: document.getElementById("inv-color").value
       };
+
+      if (state.editandoInventarioId !== null) {
+        const item = state.inventario.find((i) => String(i.id) === String(state.editandoInventarioId));
+        if (!item) return;
+        Object.assign(item, campos);
+        renderizarInventarioActual();
+        formInv.reset();
+        cerrarModal("modal-inventario");
+        showToast("Ítem actualizado");
+        await guardarItemInventario({ tipo: "editar", item });
+        return;
+      }
+
+      const nuevo = {
+        id: Date.now().toString(),
+        ...campos
+      };
       state.inventario.push(nuevo);
-      renderInventario(state.inventario, filtroInv?.value || "TODOS", manejarAjusteStock);
+      renderizarInventarioActual();
       formInv.reset();
       cerrarModal("modal-inventario");
       showToast("Ítem guardado en inventario");
@@ -983,9 +1220,7 @@ function initEventListeners() {
   }
 
   if (filtroInv) {
-    filtroInv.addEventListener("change", () => {
-      renderInventario(state.inventario, filtroInv.value, manejarAjusteStock);
-    });
+    filtroInv.addEventListener("change", renderizarInventarioActual);
   }
 
   // --- EVENTOS PEDIDOS ---
@@ -1066,12 +1301,7 @@ function initEventListeners() {
         pedido.total = Number(document.getElementById("ped-total").value);
         pedido.abono = Number(document.getElementById("ped-abono").value || 0);
 
-        renderPedidos(
-          state.pedidos,
-          filtroPedidos?.value || "PENDIENTES",
-          manejarCambioEstadoPedido,
-          abrirModalEditarPedido
-        );
+        renderizarPedidosActual();
         formPedidos.reset();
         state.piezasSeleccionadasPedido.clear();
         ultimoTotalSugeridoPedido = null;
@@ -1092,12 +1322,7 @@ function initEventListeners() {
         estado: "Por imprimir"
       };
       state.pedidos.push(nuevoPedido);
-      renderPedidos(
-        state.pedidos,
-        filtroPedidos?.value || "PENDIENTES",
-        manejarCambioEstadoPedido,
-        abrirModalEditarPedido
-      );
+      renderizarPedidosActual();
       formPedidos.reset();
       state.piezasSeleccionadasPedido.clear();
       ultimoTotalSugeridoPedido = null;
@@ -1108,9 +1333,7 @@ function initEventListeners() {
   }
 
   if (filtroPedidos) {
-    filtroPedidos.addEventListener("change", () => {
-      renderPedidos(state.pedidos, filtroPedidos.value, manejarCambioEstadoPedido, abrirModalEditarPedido);
-    });
+    filtroPedidos.addEventListener("change", renderizarPedidosActual);
   }
 
   // --- EVENTOS CRONOGRAMA ---
@@ -1305,11 +1528,9 @@ function initEventListeners() {
       pedido.estado = "Entregado";
       state.pedidoEntregandoId = null;
 
-      const filtroInvActual = document.getElementById("filtro-inv")?.value || "TODOS";
-      const filtroPedidosActual = document.getElementById("filtro-pedidos")?.value || "PENDIENTES";
-      renderInventario(state.inventario, filtroInvActual, manejarAjusteStock);
-      renderPedidos(state.pedidos, filtroPedidosActual, manejarCambioEstadoPedido, abrirModalEditarPedido);
-      renderDashboard(state.ventas, state.gastos);
+      renderizarInventarioActual();
+      renderizarPedidosActual();
+      renderizarDashboardActual();
       renderPreviewPedido(state.pedidoActual, state.ventas, state.gastos);
 
       formEntregar.reset();
@@ -1349,12 +1570,14 @@ function initEventListeners() {
       if (state.editandoCronoId !== null) {
         const item = state.cronograma.find((c) => String(c.id) === String(state.editandoCronoId));
         if (!item) return;
+        const estadoAnterior = item.estado;
         Object.assign(item, payloadCampos);
         renderizarVistaCronograma();
         formCrono.reset();
         cerrarModal("modal-cronograma");
         showToast("Cronograma actualizado");
         await guardarCronograma({ tipo: "editar", item });
+        await ofrecerDescuentoFilamentoSiTermino(item, estadoAnterior);
         return;
       }
 
@@ -1370,6 +1593,7 @@ function initEventListeners() {
       cerrarModal("modal-cronograma");
       showToast("Impresión agendada");
       await guardarCronograma({ tipo: "nuevo", item: nuevoItem });
+      await ofrecerDescuentoFilamentoSiTermino(nuevoItem, "");
     });
   }
 }

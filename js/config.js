@@ -3,6 +3,13 @@ export const CONFIG = {
     SHEETS_URL: "https://script.google.com/macros/s/AKfycbwHFEgaz9OAoInk9tJoFxSMNiC8fy7Z1H4KkVIeEwvuoZ4gGlUKV_93wGTJPo5sfaOy/exec",
     GASTOS_URL: "https://script.google.com/macros/s/AKfycbwHFEgaz9OAoInk9tJoFxSMNiC8fy7Z1H4KkVIeEwvuoZ4gGlUKV_93wGTJPo5sfaOy/exec",
     MAX_VENTAS_VISIBLES: 5,
+
+    TARIFAS_3D: {
+      precioFilamentoKg: 75000,
+      luzPorHora: 85,
+      desgastePorHora: 400,
+      multiplicadorSugerido: 3
+    },
   
     INSUMOS_INICIALES: {
       andrea: 176690,
