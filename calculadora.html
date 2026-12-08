@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sistema Sincronizado 3D - Ventas, Catálogo y Gastos</title>
+  <title>Sistema de Gestión 3D - Ventas, Catálogo y Producción</title>
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
@@ -23,7 +23,7 @@
   <div class="container hidden" id="app-container">
   <header class="header">
     <div>
-      <h1>Sistema Sincronizado 3D (Google Sheets)</h1>
+      <h1>Sistema de Gestión 3D</h1>
       <div class="subtitle">Ventas, catálogo de costos, aportes y control de caja en tiempo real</div>
     </div>
     <div class="header-actions">
@@ -39,7 +39,7 @@
     </div>
   </header>
 
-  <div class="status-bar" id="status-bar">Sincronizando con Google Sheets...</div>
+  <div class="status-bar" id="status-bar">Cargando datos...</div>
 
   <details id="balance-desplegable" class="balance-accordion">
     <summary class="balance-summary">
@@ -120,7 +120,7 @@
           <div class="preview-line"><span id="lbl-mariana">→ Mariana:</span> <strong id="res-mariana">$0</strong></div>
         </div>
 
-        <button class="btn btn-primary btn-block" id="btn-registrar-venta">Guardar Venta en la Nube</button>
+        <button class="btn btn-primary btn-block" id="btn-registrar-venta">Guardar Venta</button>
         <button class="btn btn-outline btn-block mt-8" id="btn-copiar-resumen">Copiar resumen para WhatsApp</button>
       </div>
 
@@ -155,7 +155,7 @@
   <!-- PESTAÑA 2: CATÁLOGO -->
   <section id="tab-catalogo" class="tab-content">
     <div class="card">
-      <h2>Agregar Pieza al Catálogo Compartido</h2>
+      <h2>Agregar Pieza al Catálogo</h2>
       <div class="row-5">
         <div><label for="cat-nombre">Nombre</label><input type="text" id="cat-nombre" placeholder="Ej: Reno navideño" /></div>
         <div><label for="cat-mat">Material ($)</label><input type="number" id="cat-mat" step="0.01" min="0" /></div>
@@ -163,11 +163,14 @@
         <div><label for="cat-desg">Desgaste ($)</label><input type="number" id="cat-desg" step="0.01" min="0" /></div>
         <div><label for="cat-sug">Precio sug. ($)</label><input type="number" id="cat-sug" step="100" min="0" /></div>
       </div>
-      <button class="btn btn-success" id="btn-agregar-catalogo">+ Guardar en Google Sheets</button>
+      <button class="btn btn-success" id="btn-agregar-catalogo">+ Guardar Pieza</button>
     </div>
 
     <div class="card">
-      <h2>Catálogo de Piezas en la Nube</h2>
+      <div class="flex-between catalogo-header">
+        <h3>Catálogo de Piezas</h3>
+        <input type="search" id="buscar-catalogo" class="catalogo-search-input" placeholder="🔍 Buscar pieza..." autocomplete="off" />
+      </div>
       <div class="table-wrap">
         <table>
           <thead>
@@ -556,6 +559,45 @@
       <div class="modal-actions">
         <button type="button" class="btn btn-outline" data-close-modal="modal-entregar-pedido">Cancelar</button>
         <button type="submit" class="btn btn-primary">Confirmar Entrega y Guardar Venta</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- MODAL: EDITAR PIEZA DEL CATÁLOGO -->
+<div id="modal-editar-catalogo" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-edit-cat-titulo">
+  <div class="modal-card">
+    <div class="modal-header">
+      <h3 id="modal-edit-cat-titulo">✏️ Editar Pieza del Catálogo</h3>
+      <button type="button" class="modal-close" data-close-modal="modal-editar-catalogo" aria-label="Cerrar">&times;</button>
+    </div>
+    <form id="form-editar-catalogo" class="grid-2">
+      <div class="col-span-2">
+        <label for="edit-cat-nombre">Nombre</label>
+        <input type="text" id="edit-cat-nombre" required />
+      </div>
+      <div>
+        <label for="edit-cat-mat">Material ($)</label>
+        <input type="number" id="edit-cat-mat" step="0.01" min="0" required />
+      </div>
+      <div>
+        <label for="edit-cat-luz">Luz ($)</label>
+        <input type="number" id="edit-cat-luz" step="0.01" min="0" required />
+      </div>
+      <div>
+        <label for="edit-cat-desg">Desgaste ($)</label>
+        <input type="number" id="edit-cat-desg" step="0.01" min="0" required />
+      </div>
+      <div>
+        <label for="edit-cat-sug">Precio sug. ($)</label>
+        <input type="number" id="edit-cat-sug" step="100" min="0" required />
+      </div>
+      <div class="col-span-2">
+        <div class="crono-fin-box">Costo directo total: <strong id="edit-cat-costo-preview">$0,00</strong></div>
+      </div>
+      <div class="modal-actions col-span-2">
+        <button type="button" class="btn btn-outline" data-close-modal="modal-editar-catalogo">Cancelar</button>
+        <button type="submit" class="btn btn-primary">Guardar Cambios</button>
       </div>
     </form>
   </div>

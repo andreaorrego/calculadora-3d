@@ -1741,3 +1741,23 @@
       justify-content: space-between;
     }
   }
+
+  .catalogo-header {
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .catalogo-search-input {
+    width: 260px;
+    max-width: 100%;
+    padding: 7px 11px;
+    font-size: 0.86rem;
+  }
+
+  .table-row-actions {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+  }

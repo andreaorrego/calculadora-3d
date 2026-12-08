@@ -136,35 +136,50 @@ export function showToast(msg) {
   }, 2500);
 }
 
-export function renderCatalogo(catalogo) {
+export function renderCatalogo(catalogo, filtroTexto = "") {
   const select = document.getElementById("select-pieza");
   const tbody = document.getElementById("tabla-catalogo");
 
   if (catalogo.length === 0) {
     select.innerHTML = `<option value="">Sin piezas (agrega en la pestaña Catálogo)</option>`;
-    tbody.innerHTML = `<tr><td colspan="7" class="empty-cell">Aún no hay piezas registradas en la hoja Catalogo.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="empty-cell">Aún no hay piezas registradas en el catálogo.</td></tr>`;
     return;
   }
 
   select.innerHTML = catalogo
     .map((p) => {
       const costo = Number(p.mat) + Number(p.luz) + Number(p.desg);
-      return `<option value="${p.id}">${p.nombre} (Costo: ${fmt(costo)} | Sug: ${fmt(p.sugerido)})</option>`;
+      return `<option value="${escapeHtml(p.id)}">${escapeHtml(p.nombre)} (Costo: ${fmt(costo)} | Sug: ${fmt(p.sugerido)})</option>`;
     })
     .join("");
 
-  tbody.innerHTML = catalogo
+  const qNorm = normalizarTexto(String(filtroTexto || "").trim());
+  const filtradas = qNorm
+    ? catalogo.filter((p) => normalizarTexto(p.nombre).includes(qNorm))
+    : catalogo;
+
+  if (filtradas.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="7" class="empty-cell">No se encontraron piezas para "${escapeHtml(String(filtroTexto || "").trim())}".</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = filtradas
     .map((p) => {
       const costo = Number(p.mat) + Number(p.luz) + Number(p.desg);
       return `
         <tr>
-          <td><strong>${p.nombre}</strong></td>
+          <td><strong>${escapeHtml(p.nombre)}</strong></td>
           <td class="num">${fmtDec(p.mat)}</td>
           <td class="num">${fmtDec(p.luz)}</td>
           <td class="num">${fmtDec(p.desg)}</td>
           <td class="num text-warning font-bold">${fmtDec(costo)}</td>
           <td class="num text-primary font-semibold">${fmt(p.sugerido)}</td>
-          <td class="num"><button class="btn btn-danger" data-delete-sheet="Catalogo" data-delete-id="${p.id}">Borrar</button></td>
+          <td class="num">
+            <div class="table-row-actions">
+              <button type="button" class="btn-mini btn-edit-pedido" data-edit-catalogo="${escapeHtml(p.id)}" title="Editar pieza">✏️ Editar</button>
+              <button type="button" class="btn btn-danger" data-delete-sheet="Catalogo" data-delete-id="${escapeHtml(p.id)}">Borrar</button>
+            </div>
+          </td>
         </tr>
       `;
     })
@@ -325,7 +340,7 @@ export function renderDashboard(ventas, gastos) {
     filas += `
       <tr>
         <td colspan="8" class="table-footer-note">
-          Mostrando las últimas ${CONFIG.MAX_VENTAS_VISIBLES} de ${ventas.length} ventas registradas (el historial completo está en Google Sheets).
+          Mostrando las últimas ${CONFIG.MAX_VENTAS_VISIBLES} de ${ventas.length} ventas registradas.
         </td>
       </tr>
     `;

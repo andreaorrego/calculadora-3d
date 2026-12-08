@@ -1,5 +1,5 @@
 import { CONFIG } from "./config.js";
-import { calcularRepartoPorEtapas } from "./finance.js";
+import { calcularRepartoPorEtapas, fmtDec } from "./finance.js";
 import {
   fetchAllData,
   addRowToSheet,
@@ -55,6 +55,7 @@ const state = {
   piezasSeleccionadasPedido: new Map(),
   editandoPedidoId: null,
   editandoCronoId: null,
+  editandoCatalogoId: null,
   pedidoEntregandoId: null,
   cronoScrollInicialHecho: false
 };
@@ -81,6 +82,9 @@ function cerrarModal(modalId) {
     state.pedidoEntregandoId = null;
     const filtroPedidosActual = document.getElementById("filtro-pedidos")?.value || "PENDIENTES";
     renderPedidos(state.pedidos, filtroPedidosActual, manejarCambioEstadoPedido, abrirModalEditarPedido);
+  }
+  if (modalId === "modal-editar-catalogo") {
+    state.editandoCatalogoId = null;
   }
 }
 
@@ -121,7 +125,7 @@ function cerrarDropdownPiezas() {
 }
 
 async function sincronizar() {
-  setStatus("Sincronizando datos con Google Sheets...");
+  setStatus("Sincronizando datos...");
   try {
     const data = await fetchAllData();
     state.catalogo = data.catalogo;
@@ -134,7 +138,7 @@ async function sincronizar() {
     const filtroInvActual = document.getElementById("filtro-inv")?.value || "TODOS";
     const filtroPedidosActual = document.getElementById("filtro-pedidos")?.value || "PENDIENTES";
 
-    renderCatalogo(state.catalogo);
+    renderizarCatalogoActual();
     renderGastos(state.gastos);
     renderDashboard(state.ventas, state.gastos);
     renderPreviewPedido(state.pedidoActual, state.ventas, state.gastos);
@@ -158,15 +162,15 @@ async function sincronizar() {
     setStatus("");
   } catch (err) {
     if (err.message === "MISSING_URL") {
-      setStatus("⚠️ Falta configurar las URLs de Google Apps Script en js/config.js.");
+      setStatus("⚠️ Falta configurar la conexión en js/config.js.");
     } else {
-      setStatus("Error al conectar con Google Sheets. Verifica los permisos o el servidor local.");
+      setStatus("Error al conectar con el servidor. Verifica tu conexión e intenta de nuevo.");
     }
   }
 }
 
 async function guardarEnSheets(urlDestino, payload) {
-  setStatus("Guardando cambios en Google Sheets...");
+  setStatus("Guardando cambios...");
   try {
     await addRowToSheet(urlDestino, payload);
   } catch (e) {
@@ -176,7 +180,7 @@ async function guardarEnSheets(urlDestino, payload) {
 }
 
 async function manejarEliminacion(sheet, id) {
-    if (!confirm("¿Eliminar este registro de Google Sheets?")) return;
+    if (!confirm("¿Eliminar este registro?")) return;
     let urlDestino = CONFIG.SHEETS_URL;
   
     if (sheet === "Ventas") {
@@ -214,7 +218,7 @@ async function manejarEliminacion(sheet, id) {
       renderPreviewPedido(state.pedidoActual, state.ventas, state.gastos);
     } else if (sheet === "Catalogo") {
       state.catalogo = state.catalogo.filter((p) => String(p.id).trim() !== String(id).trim());
-      renderCatalogo(state.catalogo);
+      renderizarCatalogoActual();
     } else if (sheet === "Gastos") {
       urlDestino = CONFIG.GASTOS_URL;
       state.gastos = state.gastos.filter((g) => String(g.id).trim() !== String(id).trim());
@@ -223,12 +227,12 @@ async function manejarEliminacion(sheet, id) {
       renderPreviewPedido(state.pedidoActual, state.ventas, state.gastos);
     }
   
-    setStatus("Eliminando en Google Sheets...");
+    setStatus("Eliminando registro...");
     try {
       await deleteRowFromSheet(urlDestino, sheet, id);
       await sincronizar();
     } catch (e) {
-      setStatus("Error al borrar en Google Sheets.");
+      setStatus("Error al eliminar el registro.");
     }
   }
 
@@ -780,6 +784,38 @@ function abrirModalEditarCronograma(id) {
   document.getElementById("crono-titulo")?.focus();
 }
 
+function renderizarCatalogoActual() {
+  const filtro = document.getElementById("buscar-catalogo")?.value || "";
+  renderCatalogo(state.catalogo, filtro);
+}
+
+function actualizarPreviewCostoCatalogo() {
+  const mat = parseFloat(document.getElementById("edit-cat-mat")?.value) || 0;
+  const luz = parseFloat(document.getElementById("edit-cat-luz")?.value) || 0;
+  const desg = parseFloat(document.getElementById("edit-cat-desg")?.value) || 0;
+  const preview = document.getElementById("edit-cat-costo-preview");
+  if (preview) preview.textContent = fmtDec(mat + luz + desg);
+}
+
+function abrirModalEditarCatalogo(id) {
+  const pieza = state.catalogo.find((p) => String(p.id).trim() === String(id).trim());
+  const form = document.getElementById("form-editar-catalogo");
+  if (!pieza || !form) return;
+
+  state.editandoCatalogoId = pieza.id;
+  form.reset();
+
+  document.getElementById("edit-cat-nombre").value = pieza.nombre || "";
+  document.getElementById("edit-cat-mat").value = Number(pieza.mat) || 0;
+  document.getElementById("edit-cat-luz").value = Number(pieza.luz) || 0;
+  document.getElementById("edit-cat-desg").value = Number(pieza.desg) || 0;
+  document.getElementById("edit-cat-sug").value = Number(pieza.sugerido) || 0;
+
+  actualizarPreviewCostoCatalogo();
+  abrirModal("modal-editar-catalogo");
+  document.getElementById("edit-cat-nombre")?.focus();
+}
+
 function initEventListeners() {
   document.getElementById("btn-sync").addEventListener("click", sincronizar);
   document.getElementById("btn-agregar-pedido").addEventListener("click", agregarAlPedido);
@@ -829,8 +865,70 @@ function initEventListeners() {
     const removePiezaBtn = e.target.closest("[data-remove-pieza]");
     if (removePiezaBtn) {
       quitarDelPedido(removePiezaBtn.dataset.removePieza);
+      return;
+    }
+
+    const editCatalogoBtn = e.target.closest("[data-edit-catalogo]");
+    if (editCatalogoBtn) {
+      abrirModalEditarCatalogo(editCatalogoBtn.dataset.editCatalogo);
     }
   });
+
+  // --- EVENTOS CATÁLOGO ---
+  document.getElementById("buscar-catalogo")?.addEventListener("input", renderizarCatalogoActual);
+
+  ["edit-cat-mat", "edit-cat-luz", "edit-cat-desg"].forEach((elId) => {
+    document.getElementById(elId)?.addEventListener("input", actualizarPreviewCostoCatalogo);
+  });
+
+  const formEditCat = document.getElementById("form-editar-catalogo");
+  if (formEditCat) {
+    formEditCat.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const pieza = state.catalogo.find(
+        (p) => String(p.id).trim() === String(state.editandoCatalogoId).trim()
+      );
+      if (!pieza) return;
+
+      const nombre = document.getElementById("edit-cat-nombre").value.trim();
+      if (!nombre) {
+        alert("Escribe un nombre para la pieza.");
+        document.getElementById("edit-cat-nombre")?.focus();
+        return;
+      }
+
+      pieza.nombre = nombre;
+      pieza.mat = parseFloat(document.getElementById("edit-cat-mat").value) || 0;
+      pieza.luz = parseFloat(document.getElementById("edit-cat-luz").value) || 0;
+      pieza.desg = parseFloat(document.getElementById("edit-cat-desg").value) || 0;
+      pieza.sugerido = parseFloat(document.getElementById("edit-cat-sug").value) || 0;
+
+      state.pedidoActual = state.pedidoActual.map((item) =>
+        String(item.id).trim() === String(pieza.id).trim()
+          ? { ...pieza, cant: item.cant }
+          : item
+      );
+
+      renderizarCatalogoActual();
+      renderPedido(state.pedidoActual, state.ventas, state.gastos);
+      formEditCat.reset();
+      cerrarModal("modal-editar-catalogo");
+      showToast("Pieza actualizada en el catálogo");
+
+      await guardarEnSheets(CONFIG.SHEETS_URL, {
+        sheet: "Catalogo",
+        action: "update",
+        row: {
+          id: pieza.id,
+          nombre: pieza.nombre,
+          mat: pieza.mat,
+          luz: pieza.luz,
+          desg: pieza.desg,
+          sugerido: pieza.sugerido
+        }
+      });
+    });
+  }
 
   // --- EVENTOS MODALES ---
   document.querySelectorAll("[data-close-modal]").forEach((btn) => {
