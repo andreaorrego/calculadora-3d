@@ -138,6 +138,50 @@ export function showToast(msg) {
   }, 2500);
 }
 
+export function renderTabBadges(inventario = [], pedidos = [], cronograma = []) {
+  const badgeInv = document.getElementById("badge-tab-inventario");
+  if (badgeInv) {
+    const stockBajo = inventario.filter((i) => Number(i.cantidad) <= Number(i.minimo)).length;
+    if (stockBajo > 0) {
+      badgeInv.textContent = String(stockBajo);
+      badgeInv.className = "tab-badge is-danger";
+    } else {
+      badgeInv.textContent = "";
+      badgeInv.className = "tab-badge hidden";
+    }
+  }
+
+  const badgePed = document.getElementById("badge-tab-pedidos");
+  if (badgePed) {
+    const hoyISO = fechaLocalAISO(new Date());
+    const activos = pedidos.filter((p) => p.estado !== "Entregado");
+    const vencidos = activos.filter((p) => {
+      const f = normalizarFechaInput(p.fecha_entrega) || p.fecha_entrega;
+      return f && /^\d{4}-\d{2}-\d{2}$/.test(f) && f < hoyISO;
+    }).length;
+
+    if (activos.length > 0) {
+      badgePed.textContent = String(activos.length);
+      badgePed.className = vencidos > 0 ? "tab-badge is-danger" : "tab-badge is-primary";
+    } else {
+      badgePed.textContent = "";
+      badgePed.className = "tab-badge hidden";
+    }
+  }
+
+  const badgeCrono = document.getElementById("badge-tab-cronograma");
+  if (badgeCrono) {
+    const imprimiendo = cronograma.filter((c) => String(c.estado || "").trim() === "Imprimiendo").length;
+    if (imprimiendo > 0) {
+      badgeCrono.textContent = "🔥";
+      badgeCrono.className = "tab-badge is-live";
+    } else {
+      badgeCrono.textContent = "";
+      badgeCrono.className = "tab-badge hidden";
+    }
+  }
+}
+
 export function renderCatalogo(catalogo, filtroTexto = "") {
   const select = document.getElementById("select-pieza");
   const tbody = document.getElementById("tabla-catalogo");
@@ -230,7 +274,12 @@ export function renderGastos(gastos, filtroTexto = "", filtroOrigen = "TODOS") {
           <td class="num font-bold ${esCaja ? "text-danger" : "text-primary"}">
             ${esCaja ? "-" : "+"}${fmt(g.monto)}
           </td>
-          <td class="num"><button class="btn btn-danger" data-delete-sheet="Gastos" data-delete-id="${escapeHtml(g.id)}">X</button></td>
+          <td class="num">
+            <div class="table-row-actions">
+              <button type="button" class="btn-mini btn-edit-pedido" data-edit-gasto="${escapeHtml(g.id)}" title="Editar gasto">✏️ Editar</button>
+              <button type="button" class="btn btn-danger" data-delete-sheet="Gastos" data-delete-id="${escapeHtml(g.id)}">X</button>
+            </div>
+          </td>
         </tr>
       `;
     })
@@ -429,26 +478,41 @@ export function renderInventario(items = [], filtro = "TODOS", onGuardarCantidad
       btnStockBajo.setAttribute("aria-pressed", soloBajo ? "true" : "false");
     }
 
+    const qNorm = normalizarTexto(String(opciones?.query || "").trim());
+
     const gridColores = document.getElementById("grid-colores-filamento");
     if (gridColores) {
       const filamentos = items.filter(i => i.categoria === "Filamento");
       gridColores.innerHTML = filamentos.length
         ? filamentos.map(f => {
             const bajo = Number(f.cantidad) <= Number(f.minimo);
+            const nombreFil = String(f.nombre || "").trim();
+            const activo = Boolean(qNorm && normalizarTexto(nombreFil) === qNorm);
             return `
-            <div class="color-chip" style="${bajo ? "border-color: var(--danger);" : ""}">
+            <button
+              type="button"
+              class="color-chip ${activo ? "is-active" : ""}"
+              data-chip-nombre="${escapeHtml(nombreFil)}"
+              title="Filtrar por ${escapeHtml(nombreFil)}"
+              style="${bajo && !activo ? "border-color: var(--danger);" : ""}"
+            >
                 <span class="color-dot" style="background: ${escapeHtml(f.color_hex || "#cccccc")};"></span>
                 <div>
                 <div style="font-weight:700; font-size:0.85rem;">${escapeHtml(f.nombre)}</div>
                 <div class="subtitle" style="font-size:0.75rem;">${f.cantidad} ${escapeHtml(f.unidad)} ${bajo ? "⚠️" : ""}</div>
                 </div>
-            </div>
+            </button>
             `;
         }).join("")
         : `<p class="subtitle">Aún no hay filamentos registrados.</p>`;
+
+      gridColores.querySelectorAll(".color-chip").forEach(btn => {
+        btn.addEventListener("click", () => {
+          opciones?.onSeleccionarFilamento?.(btn.dataset.chipNombre);
+        });
+      });
     }
 
-    const qNorm = normalizarTexto(String(opciones?.query || "").trim());
     const filtrados = items.filter((i) => {
       if (filtro !== "TODOS" && i.categoria !== filtro) return false;
       if (soloBajo && Number(i.cantidad) > Number(i.minimo)) return false;
@@ -699,11 +763,48 @@ export function renderInventario(items = [], filtro = "TODOS", onGuardarCantidad
     });
   }
   
-  export function renderPedidos(pedidos = [], filtro = "PENDIENTES", onCambiarEstado, onEditarPedido, onCopiarWsp) {
+  export function renderPedidos(pedidos = [], filtro = "PENDIENTES", onCambiarEstado, onEditarPedido, onCopiarWsp, opciones = {}) {
     const contenedor = document.getElementById("lista-pedidos");
     if (!contenedor) return;
 
+    const query = String(opciones?.query || "").trim();
+    const onAgendarCrono = opciones?.onAgendarCrono;
+    const resumenEl = document.getElementById("pedidos-resumen");
+
     const esHistorialEntregados = filtro === "Entregado";
+    const hoyISO = fechaLocalAISO(new Date());
+    const mananaISO = sumarDiasISO(hoyISO, 1);
+
+    if (resumenEl) {
+      if (esHistorialEntregados) {
+        const entregados = pedidos.filter(p => p.estado === "Entregado");
+        const totalEntregados = entregados.reduce((acc, p) => acc + (Number(p.total) || 0), 0);
+        resumenEl.innerHTML = [
+          `<span class="crono-stat-pill">💰 ${entregados.length} entregado(s)</span>`,
+          `<span class="crono-stat-pill">Total vendido: ${fmt(totalEntregados)}</span>`
+        ].join("");
+      } else {
+        const activos = pedidos.filter(p => p.estado !== "Entregado");
+        const porCobrar = activos.reduce(
+          (acc, p) => acc + Math.max(0, (Number(p.total) || 0) - (Number(p.abono) || 0)),
+          0
+        );
+        const vencidos = activos.filter(p => {
+          const f = normalizarFechaInput(p.fecha_entrega) || p.fecha_entrega;
+          return f && /^\d{4}-\d{2}-\d{2}$/.test(f) && f < hoyISO;
+        }).length;
+
+        const chips = [
+          `<span class="crono-stat-pill">📦 ${activos.length} pendiente(s)</span>`,
+          `<span class="crono-stat-pill">💵 Por cobrar: ${fmt(porCobrar)}</span>`
+        ];
+        if (vencidos > 0) {
+          chips.push(`<span class="crono-stat-pill is-danger">⚠️ ${vencidos} vencido(s)</span>`);
+        }
+        resumenEl.innerHTML = chips.join("");
+      }
+    }
+
     let filtrados = [];
 
     if (esHistorialEntregados) {
@@ -716,8 +817,20 @@ export function renderInventario(items = [], filtro = "TODOS", onGuardarCantidad
         .sort((a, b) => new Date(a.fecha_entrega) - new Date(b.fecha_entrega));
     }
 
+    const qNorm = normalizarTexto(query);
+    if (qNorm) {
+      filtrados = filtrados.filter(p => {
+        const fechaEntrega = normalizarFechaInput(p.fecha_entrega) || p.fecha_entrega || "";
+        return normalizarTexto(`${p.cliente || ""} ${p.detalle_pedido || ""} ${fechaEntrega} ${p.estado || ""}`).includes(qNorm);
+      });
+    }
+
     if (!filtrados.length) {
-      contenedor.innerHTML = `<p class="subtitle">${esHistorialEntregados ? "No hay pedidos entregados todavía." : "No hay pedidos pendientes en esta etapa."}</p>`;
+      contenedor.innerHTML = `<p class="subtitle">${
+        qNorm
+          ? `No se encontraron pedidos para "${escapeHtml(query)}".`
+          : (esHistorialEntregados ? "No hay pedidos entregados todavía." : "No hay pedidos pendientes en esta etapa.")
+      }</p>`;
       return;
     }
 
@@ -727,9 +840,6 @@ export function renderInventario(items = [], filtro = "TODOS", onGuardarCantidad
       "Listo": "estado-listo",
       "Entregado": "estado-listo"
     };
-
-    const hoyISO = fechaLocalAISO(new Date());
-    const mananaISO = sumarDiasISO(hoyISO, 1);
 
     contenedor.innerHTML = filtrados.map(p => {
       const total = Number(p.total) || 0;
@@ -754,6 +864,7 @@ export function renderInventario(items = [], filtro = "TODOS", onGuardarCantidad
       const controlesEstado = esHistorialEntregados
         ? `<span class="badge-estado estado-listo">💰 Entregado</span>`
         : `
+            <button type="button" class="btn-mini btn-agendar-pedido" data-agendar-id="${escapeHtml(p.id)}" title="Agendar impresión en el cronograma">🖨️ Agendar</button>
             <button type="button" class="btn-mini btn-edit-pedido" data-edit-id="${escapeHtml(p.id)}" title="Editar pedido">✏️ Editar</button>
             <select class="select-estado" data-id="${escapeHtml(p.id)}" style="width:auto; padding:4px 8px;">
               <option value="Por imprimir" ${p.estado === "Por imprimir" ? "selected" : ""}>🖨️ Por imprimir</option>
@@ -783,6 +894,10 @@ export function renderInventario(items = [], filtro = "TODOS", onGuardarCantidad
 
     contenedor.querySelectorAll(".select-estado").forEach(sel => {
       sel.addEventListener("change", () => onCambiarEstado(sel.dataset.id, sel.value));
+    });
+
+    contenedor.querySelectorAll(".btn-agendar-pedido").forEach(btn => {
+      btn.addEventListener("click", () => onAgendarCrono?.(btn.dataset.agendarId));
     });
 
     contenedor.querySelectorAll(".btn-edit-pedido").forEach(btn => {
@@ -830,26 +945,37 @@ export function renderInventario(items = [], filtro = "TODOS", onGuardarCantidad
 
     const bloquesPorFecha = new Map(dias.map(d => [d.iso, []]));
     const idsEnSemana = new Set();
+    const gramosPorIdSemana = new Map();
     let minutosSemana = 0;
 
     filtrados.forEach((item, idx) => {
       const bloques = dividirBloquesImpresion(item);
+      const claveId = String(item.id || `idx_${idx}`);
       bloques.forEach(b => {
         if (bloquesPorFecha.has(b.fecha)) {
           bloquesPorFecha.get(b.fecha).push(b);
-          idsEnSemana.add(String(item.id || `idx_${idx}`));
+          idsEnSemana.add(claveId);
           if (String(item.estado || "") !== "Fallido") {
             minutosSemana += b.endMin - b.startMin;
+            if (!gramosPorIdSemana.has(claveId)) {
+              gramosPorIdSemana.set(claveId, Number(item.gramos) || 0);
+            }
           }
         }
       });
+    });
+
+    let gramosSemana = 0;
+    gramosPorIdSemana.forEach((g) => {
+      gramosSemana += g;
     });
 
     const enCurso = items.find(i => String(i.estado || "") === "Imprimiendo");
     if (resumenEl) {
       const chips = [
         `<span class="crono-stat-pill">🗓️ ${idsEnSemana.size} trabajo(s) esta semana</span>`,
-        `<span class="crono-stat-pill">⏱️ ${formatearDuracion(minutosSemana)} de impresión</span>`
+        `<span class="crono-stat-pill">⏱️ ${formatearDuracion(minutosSemana)} de impresión</span>`,
+        `<span class="crono-stat-pill">🧵 ${Math.round(gramosSemana).toLocaleString("es-CO")}g</span>`
       ];
       if (enCurso) {
         chips.push(`<span class="crono-stat-pill is-live">🔥 Imprimiendo ahora: ${escapeHtml(enCurso.titulo)}</span>`);
@@ -929,14 +1055,17 @@ export function renderInventario(items = [], filtro = "TODOS", onGuardarCantidad
           >
             <div class="crono-event-top">
               <div class="crono-event-time">${escapeHtml(horaIniLabel)} – ${escapeHtml(horaFinLabel)}</div>
-              <div class="crono-quick-wrap" title="Cambiar estado rápido">
-                <span class="crono-quick-badge" aria-hidden="true">${iconoEstado}</span>
-                <select class="crono-quick-select" data-id="${escapeHtml(it.id)}" aria-label="Cambiar estado de ${escapeHtml(it.titulo)}">
-                  <option value="Programado" ${it.estado === "Programado" ? "selected" : ""}>🕒 Programado</option>
-                  <option value="Imprimiendo" ${it.estado === "Imprimiendo" ? "selected" : ""}>🔥 Imprimiendo</option>
-                  <option value="Terminado" ${it.estado === "Terminado" ? "selected" : ""}>✅ Terminado</option>
-                  <option value="Fallido" ${it.estado === "Fallido" ? "selected" : ""}>⚠️ Fallido</option>
-                </select>
+              <div class="crono-event-actions">
+                <button type="button" class="crono-quick-edit" data-id="${escapeHtml(it.id)}" title="Editar impresión" aria-label="Editar ${escapeHtml(it.titulo)}">✏️</button>
+                <div class="crono-quick-wrap" title="Cambiar estado rápido">
+                  <span class="crono-quick-badge" aria-hidden="true">${iconoEstado}</span>
+                  <select class="crono-quick-select" data-id="${escapeHtml(it.id)}" aria-label="Cambiar estado de ${escapeHtml(it.titulo)}">
+                    <option value="Programado" ${it.estado === "Programado" ? "selected" : ""}>🕒 Programado</option>
+                    <option value="Imprimiendo" ${it.estado === "Imprimiendo" ? "selected" : ""}>🔥 Imprimiendo</option>
+                    <option value="Terminado" ${it.estado === "Terminado" ? "selected" : ""}>✅ Terminado</option>
+                    <option value="Fallido" ${it.estado === "Fallido" ? "selected" : ""}>⚠️ Fallido</option>
+                  </select>
+                </div>
               </div>
             </div>
             <div class="crono-event-title">${dotHtml}<span>${escapeHtml(it.titulo)}</span></div>
@@ -965,6 +1094,14 @@ export function renderInventario(items = [], filtro = "TODOS", onGuardarCantidad
         </div>
       </div>
     `;
+
+    gridCont.querySelectorAll(".crono-quick-edit").forEach(btn => {
+      btn.addEventListener("mousedown", (e) => e.stopPropagation());
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        callbacks.onEditar?.(btn.dataset.id);
+      });
+    });
 
     gridCont.querySelectorAll(".crono-quick-select").forEach(sel => {
       sel.addEventListener("mousedown", (e) => e.stopPropagation());
@@ -1063,9 +1200,16 @@ export function renderInventario(items = [], filtro = "TODOS", onGuardarCantidad
       .sort((a, b) => a.startMin - b.startMin);
 
     let minutosDia = 0;
-    bloquesDia.forEach(b => {
+    let gramosDia = 0;
+    const idsGramosDia = new Set();
+    bloquesDia.forEach((b, idx) => {
       if (String(b.item.estado || "") !== "Fallido") {
         minutosDia += b.endMin - b.startMin;
+        const claveId = String(b.item.id || `idx_${idx}`);
+        if (!idsGramosDia.has(claveId)) {
+          idsGramosDia.add(claveId);
+          gramosDia += Number(b.item.gramos) || 0;
+        }
       }
     });
 
@@ -1073,7 +1217,8 @@ export function renderInventario(items = [], filtro = "TODOS", onGuardarCantidad
     if (resumenEl) {
       const chips = [
         `<span class="crono-stat-pill">🗓️ ${bloquesDia.length} trabajo(s) este día</span>`,
-        `<span class="crono-stat-pill">⏱️ ${formatearDuracion(minutosDia)} en este día</span>`
+        `<span class="crono-stat-pill">⏱️ ${formatearDuracion(minutosDia)} en este día</span>`,
+        `<span class="crono-stat-pill">🧵 ${Math.round(gramosDia).toLocaleString("es-CO")}g</span>`
       ];
       if (enCurso) {
         chips.push(`<span class="crono-stat-pill is-live">🔥 Imprimiendo ahora: ${escapeHtml(enCurso.titulo)}</span>`);

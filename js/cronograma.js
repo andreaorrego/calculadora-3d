@@ -262,6 +262,23 @@ export function extraerPiezasDePedido(detallePedido = "") {
   };
 }
 
+export function extraerPiezasDeDetalleVenta(detalle = "") {
+  const limpio = String(detalle ?? "")
+    .trim()
+    .replace(/\s*\(\+pintura\)\s*$/i, "")
+    .trim();
+  if (!limpio) return [];
+
+  const idxDosPuntos = limpio.indexOf(": ");
+  if (idxDosPuntos >= 0) {
+    const despues = limpio.slice(idxDosPuntos + 2).trim();
+    const { piezas } = extraerPiezasDePedido(despues);
+    if (piezas.length > 0) return piezas;
+  }
+
+  return extraerPiezasDePedido(limpio).piezas;
+}
+
 export function extraerPiezasDeTituloCrono(titulo = "") {
   const raw = String(titulo ?? "").trim();
   const res = new Map();

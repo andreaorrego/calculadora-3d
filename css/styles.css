@@ -73,6 +73,37 @@
     font-size: 0.88rem;
     cursor: pointer;
     color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .tab-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  .tab-badge.is-danger {
+    background: #fee2e2;
+    color: var(--danger);
+  }
+
+  .tab-badge.is-primary {
+    background: #dbeafe;
+    color: var(--primary);
+  }
+
+  .tab-badge.is-live {
+    background: #fef3c7;
+    color: #92400e;
   }
   
   .tab-btn.active {
@@ -326,6 +357,11 @@
     font-weight: 600;
     cursor: pointer;
     text-align: center;
+  }
+
+  .btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
   
   .btn-block {
@@ -698,6 +734,18 @@
     flex-shrink: 0;
   }
 
+  @media (max-width: 640px) {
+    .inv-item {
+      flex-wrap: wrap;
+    }
+
+    .inv-controls {
+      width: 100%;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+    }
+  }
+
   .inv-qty-group {
     display: flex;
     align-items: center;
@@ -1028,6 +1076,22 @@
     border: 1px solid var(--border);
     border-radius: 10px;
     background: var(--bg);
+    cursor: pointer;
+    text-align: left;
+    color: var(--text);
+    font-family: inherit;
+    transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .color-chip:hover {
+    background: #eef2ff;
+    border-color: #93c5fd;
+  }
+
+  .color-chip.is-active {
+    background: #eff6ff;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
   }
   .color-dot {
     width: 22px;
@@ -1095,6 +1159,12 @@
     background: #fef3c7;
     color: #92400e;
     border-color: #fde68a;
+  }
+
+  .crono-stat-pill.is-danger {
+    background: #fee2e2;
+    color: #991b1b;
+    border-color: #fecaca;
   }
 
   .crono-scroll-wrap {
@@ -1294,6 +1364,34 @@
     gap: 4px;
   }
 
+  .crono-event-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+
+  .crono-quick-edit {
+    width: 20px;
+    height: 18px;
+    padding: 0;
+    font-size: 0.68rem;
+    line-height: 1;
+    border-radius: 5px;
+    border: 1px solid rgba(15, 23, 42, 0.15);
+    background: rgba(255, 255, 255, 0.85);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .crono-quick-edit:hover {
+    background: #fff;
+    border-color: var(--primary);
+  }
+
   .crono-quick-wrap {
     position: relative;
     width: 22px;
@@ -1333,6 +1431,8 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    min-width: 0;
+    flex: 1;
   }
 
   .crono-event-title {
@@ -1841,4 +1941,18 @@
     background: var(--success);
     color: #fff;
     border-color: var(--success);
+  }
+
+  .btn-agendar-pedido {
+    font-size: 0.78rem;
+    padding: 4px 8px;
+    background: #eef2ff;
+    color: #4338ca;
+    border-color: #c7d2fe;
+  }
+
+  .btn-agendar-pedido:hover {
+    background: #4f46e5;
+    color: #fff;
+    border-color: #4f46e5;
   }

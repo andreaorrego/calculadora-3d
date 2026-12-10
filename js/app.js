@@ -11,6 +11,7 @@ import {
 import {
   setStatus,
   showToast,
+  renderTabBadges,
   renderCatalogo,
   renderGastos,
   renderPedido,
@@ -37,6 +38,7 @@ import {
   detectarSolapamientos,
   formatearDuracion,
   extraerPiezasDePedido,
+  extraerPiezasDeDetalleVenta,
   extraerPiezasDeTituloCrono,
   calcularEstadoAutomatico
 } from "./cronograma.js";
@@ -57,6 +59,7 @@ const state = {
   editandoCronoId: null,
   editandoCatalogoId: null,
   editandoInventarioId: null,
+  editandoGastoId: null,
   pedidoEntregandoId: null,
   soloStockBajoInv: false,
   mostrarTodasVentas: false,
@@ -84,25 +87,51 @@ function renderizarGastosActual() {
   renderGastos(state.gastos, query, origen);
 }
 
+function manejarSeleccionChipFilamento(nombre) {
+  const inputBuscar = document.getElementById("buscar-inv");
+  const selectFiltro = document.getElementById("filtro-inv");
+  if (!inputBuscar || !selectFiltro) return;
+
+  const actual = inputBuscar.value.trim().toLowerCase();
+  const target = String(nombre || "").trim().toLowerCase();
+
+  if (actual && actual === target && selectFiltro.value === "Filamento") {
+    inputBuscar.value = "";
+    selectFiltro.value = "TODOS";
+  } else {
+    selectFiltro.value = "Filamento";
+    inputBuscar.value = nombre;
+  }
+  renderizarInventarioActual();
+}
+
 function renderizarInventarioActual() {
   const categoria = document.getElementById("filtro-inv")?.value || "TODOS";
   const query = document.getElementById("buscar-inv")?.value || "";
   renderInventario(state.inventario, categoria, manejarAjusteStock, {
     query,
     soloBajo: state.soloStockBajoInv,
-    onEditar: abrirModalEditarInventario
+    onEditar: abrirModalEditarInventario,
+    onSeleccionarFilamento: manejarSeleccionChipFilamento
   });
+  renderTabBadges(state.inventario, state.pedidos, state.cronograma);
 }
 
 function renderizarPedidosActual() {
   const filtro = document.getElementById("filtro-pedidos")?.value || "PENDIENTES";
+  const query = document.getElementById("buscar-pedidos")?.value || "";
   renderPedidos(
     state.pedidos,
     filtro,
     manejarCambioEstadoPedido,
     abrirModalEditarPedido,
-    copiarResumenPedidoWhatsApp
+    copiarResumenPedidoWhatsApp,
+    {
+      query,
+      onAgendarCrono: abrirModalNuevoCronogramaDesdePedido
+    }
   );
+  renderTabBadges(state.inventario, state.pedidos, state.cronograma);
 }
 
 function abrirModal(modalId) {
@@ -130,6 +159,9 @@ function cerrarModal(modalId) {
   }
   if (modalId === "modal-inventario") {
     state.editandoInventarioId = null;
+  }
+  if (modalId === "modal-gasto") {
+    state.editandoGastoId = null;
   }
 }
 
@@ -230,27 +262,21 @@ async function manejarEliminacion(sheet, id) {
   
       // Devolver unidades al inventario si la venta tenía productos terminados
       if (ventaEliminada && ventaEliminada.detalle) {
-        const limpio = String(ventaEliminada.detalle).replace(" (+pintura)", "");
-        const partes = limpio.split(" + ");
-  
-        for (const parte of partes) {
-          const match = parte.trim().match(/^(\d+)x\s+(.+)$/i);
-          if (match) {
-            const cant = Number(match[1]);
-            const nombrePieza = match[2].trim().toLowerCase();
-            const itemInv = state.inventario.find(
-              (inv) =>
-                inv.categoria === "Producto Terminado" &&
-                inv.nombre.trim().toLowerCase() === nombrePieza
-            );
-  
-            if (itemInv) {
-              itemInv.cantidad = Number(itemInv.cantidad) + cant;
-              await guardarItemInventario({ tipo: "ajustar", id: itemInv.id, cantidad: itemInv.cantidad });
-            }
+        const piezas = extraerPiezasDeDetalleVenta(ventaEliminada.detalle);
+        for (const pieza of piezas) {
+          const nombrePieza = pieza.nombre.trim().toLowerCase();
+          const itemInv = state.inventario.find(
+            (inv) =>
+              inv.categoria === "Producto Terminado" &&
+              inv.nombre.trim().toLowerCase() === nombrePieza
+          );
+
+          if (itemInv) {
+            itemInv.cantidad = Number(itemInv.cantidad) + Number(pieza.cantidad);
+            await guardarItemInventario({ tipo: "ajustar", id: itemInv.id, cantidad: itemInv.cantidad });
           }
         }
-  
+
         renderizarInventarioActual();
       }
   
@@ -299,7 +325,7 @@ function quitarDelPedido(id) {
   renderPedido(state.pedidoActual, state.ventas, state.gastos);
 }
 
-function registrarVenta() {
+async function registrarVenta() {
     if (state.pedidoActual.length === 0) return alert("Agrega al menos una pieza al pedido.");
   
     let mat = 0;
@@ -352,12 +378,16 @@ function registrarVenta() {
       }
     }
   
-    renderizarInventarioActual();
-  
+    state.ventas.unshift(row);
     state.pedidoActual = [];
     document.getElementById("pintura-extra").value = 0;
+    document.getElementById("precio-venta").value = 0;
+
+    renderizarInventarioActual();
+    renderizarDashboardActual();
     renderPedido(state.pedidoActual, state.ventas, state.gastos);
-    guardarEnSheets(CONFIG.SHEETS_URL, { sheet: "Ventas", action: "add", row });
+    showToast("Venta registrada");
+    await guardarEnSheets(CONFIG.SHEETS_URL, { sheet: "Ventas", action: "add", row });
   }
 
 function copiarResumen() {
@@ -517,6 +547,7 @@ function abrirModalNuevoPedido() {
   const btnSubmit = document.getElementById("btn-submit-pedido");
   if (titulo) titulo.textContent = "🗓️ Nuevo Pedido Pendiente";
   if (btnSubmit) btnSubmit.textContent = "Agendar Pedido";
+  document.getElementById("btn-eliminar-pedido")?.classList.add("hidden");
 
   cerrarDropdownPiezas();
   renderOpcionesPiezasPedido(
@@ -573,6 +604,7 @@ function abrirModalEditarPedido(id) {
   const btnSubmit = document.getElementById("btn-submit-pedido");
   if (titulo) titulo.textContent = "✏️ Editar Pedido";
   if (btnSubmit) btnSubmit.textContent = "Guardar Cambios";
+  document.getElementById("btn-eliminar-pedido")?.classList.remove("hidden");
 
   cerrarDropdownPiezas();
   renderOpcionesPiezasPedido(
@@ -631,6 +663,8 @@ function renderizarVistaCronograma() {
   const btnNext = document.getElementById("btn-crono-next");
   if (btnPrev) btnPrev.title = state.vistaCronograma === "dia" ? "Día anterior" : "Semana anterior";
   if (btnNext) btnNext.title = state.vistaCronograma === "dia" ? "Día siguiente" : "Semana siguiente";
+
+  renderTabBadges(state.inventario, state.pedidos, state.cronograma);
 
   if (state.vistaCronograma === "dia") {
     renderCronogramaDia(
@@ -696,7 +730,7 @@ async function ofrecerDescuentoFilamentoSiTermino(item, estadoAnterior) {
 }
 
 async function manejarCambioEstadoRapidoCronograma(id, nuevoEstado) {
-  const item = state.cronograma.find((c) => String(c.id) === String(id));
+  const item = state.cronograma.find((c) => String(c.id).trim() === String(id).trim());
   if (!item) return;
   const estadoAnterior = item.estado;
   item.estado = nuevoEstado;
@@ -804,6 +838,45 @@ function actualizarPreviewCronograma() {
   }
 }
 
+function aplicarPedidoSeleccionadoCrono(pedidoId) {
+  const tituloInput = document.getElementById("crono-titulo");
+
+  if (!pedidoId) {
+    actualizarSelectorPiezasPedidoCrono("");
+    if (tituloInput && tituloInput.value.trim() === ultimoTituloCronoAuto) {
+      tituloInput.value = "";
+      ultimoTituloCronoAuto = "";
+    }
+    return;
+  }
+
+  const p = state.pedidos.find((ped) => String(ped.id) === String(pedidoId));
+  if (!p) {
+    actualizarSelectorPiezasPedidoCrono("");
+    return;
+  }
+
+  const { piezas } = extraerPiezasDePedido(p.detalle_pedido);
+  if (piezas.length === 0) {
+    actualizarSelectorPiezasPedidoCrono(pedidoId);
+    if (tituloInput) {
+      const actual = tituloInput.value.trim();
+      if (!actual || actual === ultimoTituloCronoAuto) {
+        const sugerido = `${p.cliente}: ${p.detalle_pedido}`;
+        tituloInput.value = sugerido;
+        ultimoTituloCronoAuto = sugerido;
+      }
+    }
+    return;
+  }
+
+  if (tituloInput && tituloInput.value.trim() === ultimoTituloCronoAuto) {
+    tituloInput.value = "";
+    ultimoTituloCronoAuto = "";
+  }
+  actualizarSelectorPiezasPedidoCrono(pedidoId);
+}
+
 function abrirModalNuevoCronograma(fechaDefault = "", horaDefault = "") {
   const form = document.getElementById("form-cronograma");
   if (!form) return;
@@ -836,8 +909,17 @@ function abrirModalNuevoCronograma(fechaDefault = "", horaDefault = "") {
   document.getElementById("crono-titulo")?.focus();
 }
 
+function abrirModalNuevoCronogramaDesdePedido(pedidoId) {
+  abrirModalNuevoCronograma("");
+  const selPedido = document.getElementById("crono-pedido");
+  if (selPedido && pedidoId) {
+    selPedido.value = String(pedidoId);
+    aplicarPedidoSeleccionadoCrono(pedidoId);
+  }
+}
+
 function abrirModalEditarCronograma(id) {
-  const item = state.cronograma.find((c) => String(c.id) === String(id));
+  const item = state.cronograma.find((c) => String(c.id).trim() === String(id).trim());
   const form = document.getElementById("form-cronograma");
   if (!item || !form) return;
 
@@ -932,10 +1014,69 @@ function abrirModalEditarCatalogo(id) {
   document.getElementById("edit-cat-nombre")?.focus();
 }
 
+function abrirModalNuevoGasto() {
+  const formGasto = document.getElementById("form-gasto");
+  if (!formGasto) return;
+  state.editandoGastoId = null;
+  formGasto.reset();
+  document.getElementById("modal-gasto-titulo").textContent = "🧾 Registrar Compra o Gasto";
+  const btnSubmit = document.getElementById("btn-submit-gasto");
+  if (btnSubmit) btnSubmit.textContent = "Guardar Gasto";
+  abrirModal("modal-gasto");
+  document.getElementById("gas-concepto")?.focus();
+}
+
+function abrirModalEditarGasto(id) {
+  const gasto = state.gastos.find((g) => String(g.id).trim() === String(id).trim());
+  const formGasto = document.getElementById("form-gasto");
+  if (!gasto || !formGasto) return;
+
+  state.editandoGastoId = gasto.id;
+  formGasto.reset();
+
+  document.getElementById("gas-concepto").value = gasto.concepto || "";
+  document.getElementById("gas-monto").value = Number(gasto.monto) || 0;
+
+  const selCat = document.getElementById("gas-categoria");
+  if (selCat) {
+    const catMatch = Array.from(selCat.options).find(
+      (opt) => opt.value.trim().toLowerCase() === String(gasto.categoria || "").trim().toLowerCase()
+    );
+    selCat.value = catMatch ? catMatch.value : "Otro";
+  }
+
+  const selOrigen = document.getElementById("gas-origen");
+  if (selOrigen) {
+    const orgMatch = Array.from(selOrigen.options).find(
+      (opt) => opt.value.trim().toLowerCase() === String(gasto.pagado_por || "").trim().toLowerCase()
+    );
+    selOrigen.value = orgMatch ? orgMatch.value : "Caja";
+  }
+
+  document.getElementById("modal-gasto-titulo").textContent = "✏️ Editar Gasto / Aporte";
+  const btnSubmit = document.getElementById("btn-submit-gasto");
+  if (btnSubmit) btnSubmit.textContent = "Guardar Cambios";
+
+  abrirModal("modal-gasto");
+  document.getElementById("gas-concepto")?.focus();
+}
+
+async function ejecutarConBloqueo(btn, fn) {
+  if (btn && btn.disabled) return;
+  if (btn) btn.disabled = true;
+  try {
+    return await fn();
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 function initEventListeners() {
   document.getElementById("btn-sync").addEventListener("click", sincronizar);
   document.getElementById("btn-agregar-pedido").addEventListener("click", agregarAlPedido);
-  document.getElementById("btn-registrar-venta").addEventListener("click", registrarVenta);
+  document.getElementById("btn-registrar-venta").addEventListener("click", (e) =>
+    ejecutarConBloqueo(e.currentTarget, registrarVenta)
+  );
   document.getElementById("btn-copiar-resumen").addEventListener("click", copiarResumen);
 
   document.getElementById("pintura-extra").addEventListener("input", () =>
@@ -985,6 +1126,12 @@ function initEventListeners() {
     const editCatalogoBtn = e.target.closest("[data-edit-catalogo]");
     if (editCatalogoBtn) {
       abrirModalEditarCatalogo(editCatalogoBtn.dataset.editCatalogo);
+      return;
+    }
+
+    const editGastoBtn = e.target.closest("[data-edit-gasto]");
+    if (editGastoBtn) {
+      abrirModalEditarGasto(editGastoBtn.dataset.editGasto);
     }
   });
 
@@ -1031,65 +1178,67 @@ function initEventListeners() {
   if (formEditCat) {
     formEditCat.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const nombre = document.getElementById("edit-cat-nombre").value.trim();
-      if (!nombre) {
-        alert("Escribe un nombre para la pieza.");
-        document.getElementById("edit-cat-nombre")?.focus();
-        return;
-      }
+      await ejecutarConBloqueo(document.getElementById("btn-submit-cat"), async () => {
+        const nombre = document.getElementById("edit-cat-nombre").value.trim();
+        if (!nombre) {
+          alert("Escribe un nombre para la pieza.");
+          document.getElementById("edit-cat-nombre")?.focus();
+          return;
+        }
 
-      const campos = {
-        nombre,
-        mat: parseFloat(document.getElementById("edit-cat-mat").value) || 0,
-        luz: parseFloat(document.getElementById("edit-cat-luz").value) || 0,
-        desg: parseFloat(document.getElementById("edit-cat-desg").value) || 0,
-        sugerido: parseFloat(document.getElementById("edit-cat-sug").value) || 0
-      };
+        const campos = {
+          nombre,
+          mat: parseFloat(document.getElementById("edit-cat-mat").value) || 0,
+          luz: parseFloat(document.getElementById("edit-cat-luz").value) || 0,
+          desg: parseFloat(document.getElementById("edit-cat-desg").value) || 0,
+          sugerido: parseFloat(document.getElementById("edit-cat-sug").value) || 0
+        };
 
-      if (state.editandoCatalogoId === null) {
-        const nuevaPieza = { id: "p_" + Date.now(), ...campos };
-        state.catalogo.push(nuevaPieza);
+        if (state.editandoCatalogoId === null) {
+          const nuevaPieza = { id: "p_" + Date.now(), ...campos };
+          state.catalogo.push(nuevaPieza);
+          renderizarCatalogoActual();
+          formEditCat.reset();
+          cerrarModal("modal-editar-catalogo");
+          showToast("Pieza agregada al catálogo");
+          await guardarEnSheets(CONFIG.SHEETS_URL, {
+            sheet: "Catalogo",
+            action: "add",
+            row: nuevaPieza
+          });
+          return;
+        }
+
+        const pieza = state.catalogo.find(
+          (p) => String(p.id).trim() === String(state.editandoCatalogoId).trim()
+        );
+        if (!pieza) return;
+
+        Object.assign(pieza, campos);
+        state.pedidoActual = state.pedidoActual.map((item) =>
+          String(item.id).trim() === String(pieza.id).trim()
+            ? { ...pieza, cant: item.cant }
+            : item
+        );
+
         renderizarCatalogoActual();
+        renderPedido(state.pedidoActual, state.ventas, state.gastos);
         formEditCat.reset();
         cerrarModal("modal-editar-catalogo");
-        showToast("Pieza agregada al catálogo");
+        showToast("Pieza actualizada en el catálogo");
+
         await guardarEnSheets(CONFIG.SHEETS_URL, {
           sheet: "Catalogo",
-          action: "add",
-          row: nuevaPieza
+          action: "update",
+          row: {
+            id: pieza.id,
+            nombre: pieza.nombre,
+            mat: pieza.mat,
+            luz: pieza.luz,
+            desg: pieza.desg,
+            sugerido: pieza.sugerido
+          }
         });
-        return;
-      }
-
-      const pieza = state.catalogo.find(
-        (p) => String(p.id).trim() === String(state.editandoCatalogoId).trim()
-      );
-      if (!pieza) return;
-
-      Object.assign(pieza, campos);
-      state.pedidoActual = state.pedidoActual.map((item) =>
-        String(item.id).trim() === String(pieza.id).trim()
-          ? { ...pieza, cant: item.cant }
-          : item
-      );
-
-      renderizarCatalogoActual();
-      renderPedido(state.pedidoActual, state.ventas, state.gastos);
-      formEditCat.reset();
-      cerrarModal("modal-editar-catalogo");
-      showToast("Pieza actualizada en el catálogo");
-
-      await guardarEnSheets(CONFIG.SHEETS_URL, {
-        sheet: "Catalogo",
-        action: "update",
-        row: {
-          id: pieza.id,
-          nombre: pieza.nombre,
-          mat: pieza.mat,
-          luz: pieza.luz,
-          desg: pieza.desg,
-          sugerido: pieza.sugerido
-        }
       });
     });
   }
@@ -1099,41 +1248,72 @@ function initEventListeners() {
   document.getElementById("filtro-gastos-origen")?.addEventListener("change", renderizarGastosActual);
 
   const formGasto = document.getElementById("form-gasto");
-  document.getElementById("btn-abrir-modal-gasto")?.addEventListener("click", () => {
-    if (!formGasto) return;
-    formGasto.reset();
-    abrirModal("modal-gasto");
-    document.getElementById("gas-concepto")?.focus();
-  });
+  document.getElementById("btn-abrir-modal-gasto")?.addEventListener("click", abrirModalNuevoGasto);
 
   if (formGasto) {
     formGasto.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const concepto = document.getElementById("gas-concepto").value.trim();
-      const categoria = document.getElementById("gas-categoria").value;
-      const monto = parseFloat(document.getElementById("gas-monto").value) || 0;
-      const pagado_por = document.getElementById("gas-origen").value;
-      if (!concepto || monto <= 0) {
-        alert("Escribe una descripción y un valor mayor a $0.");
-        return;
-      }
+      const btnSubmit = document.getElementById("btn-submit-gasto") || formGasto.querySelector('button[type="submit"]');
+      await ejecutarConBloqueo(btnSubmit, async () => {
+        const concepto = document.getElementById("gas-concepto").value.trim();
+        const categoria = document.getElementById("gas-categoria").value;
+        const monto = parseFloat(document.getElementById("gas-monto").value) || 0;
+        const pagado_por = document.getElementById("gas-origen").value;
+        if (!concepto || monto <= 0) {
+          alert("Escribe una descripción y un valor mayor a $0.");
+          return;
+        }
 
-      const ahora = new Date();
-      const fecha =
-        ahora.toLocaleDateString("es-CO", { day: "2-digit", month: "short" }) +
-        " " +
-        ahora.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
+        if (state.editandoGastoId !== null) {
+          const gasto = state.gastos.find(
+            (g) => String(g.id).trim() === String(state.editandoGastoId).trim()
+          );
+          if (!gasto) return;
 
-      const row = { id: "g_" + Date.now(), fecha, concepto, categoria, monto, pagado_por };
-      state.gastos.unshift(row);
-      renderizarGastosActual();
-      renderizarDashboardActual();
-      renderPreviewPedido(state.pedidoActual, state.ventas, state.gastos);
+          gasto.concepto = concepto;
+          gasto.categoria = categoria;
+          gasto.monto = monto;
+          gasto.pagado_por = pagado_por;
 
-      formGasto.reset();
-      cerrarModal("modal-gasto");
-      showToast("Gasto registrado");
-      await guardarEnSheets(CONFIG.GASTOS_URL, { sheet: "Gastos", action: "add", row });
+          renderizarGastosActual();
+          renderizarDashboardActual();
+          renderPreviewPedido(state.pedidoActual, state.ventas, state.gastos);
+
+          formGasto.reset();
+          cerrarModal("modal-gasto");
+          showToast("Gasto actualizado");
+          await guardarEnSheets(CONFIG.GASTOS_URL, {
+            sheet: "Gastos",
+            action: "update",
+            row: {
+              id: gasto.id,
+              fecha: gasto.fecha,
+              concepto: gasto.concepto,
+              categoria: gasto.categoria,
+              monto: gasto.monto,
+              pagado_por: gasto.pagado_por
+            }
+          });
+          return;
+        }
+
+        const ahora = new Date();
+        const fecha =
+          ahora.toLocaleDateString("es-CO", { day: "2-digit", month: "short" }) +
+          " " +
+          ahora.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
+
+        const row = { id: "g_" + Date.now(), fecha, concepto, categoria, monto, pagado_por };
+        state.gastos.unshift(row);
+        renderizarGastosActual();
+        renderizarDashboardActual();
+        renderPreviewPedido(state.pedidoActual, state.ventas, state.gastos);
+
+        formGasto.reset();
+        cerrarModal("modal-gasto");
+        showToast("Gasto registrado");
+        await guardarEnSheets(CONFIG.GASTOS_URL, { sheet: "Gastos", action: "add", row });
+      });
     });
   }
 
@@ -1171,51 +1351,55 @@ function initEventListeners() {
     renderizarInventarioActual();
   });
 
-  document.getElementById("btn-eliminar-inv")?.addEventListener("click", async () => {
-    if (state.editandoInventarioId === null) return;
-    if (!confirm("¿Eliminar este ítem del inventario?")) return;
-    const id = state.editandoInventarioId;
-    state.inventario = state.inventario.filter((i) => String(i.id) !== String(id));
-    renderizarInventarioActual();
-    cerrarModal("modal-inventario");
-    showToast("Ítem eliminado del inventario");
-    await deleteRowFromSheet(CONFIG.SHEETS_URL, "Inventario", id);
+  document.getElementById("btn-eliminar-inv")?.addEventListener("click", async (e) => {
+    await ejecutarConBloqueo(e.currentTarget, async () => {
+      if (state.editandoInventarioId === null) return;
+      if (!confirm("¿Eliminar este ítem del inventario?")) return;
+      const id = state.editandoInventarioId;
+      state.inventario = state.inventario.filter((i) => String(i.id) !== String(id));
+      renderizarInventarioActual();
+      cerrarModal("modal-inventario");
+      showToast("Ítem eliminado del inventario");
+      await deleteRowFromSheet(CONFIG.SHEETS_URL, "Inventario", id);
+    });
   });
 
   if (formInv) {
     formInv.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const campos = {
-        categoria: document.getElementById("inv-categoria").value,
-        nombre: document.getElementById("inv-nombre").value.trim(),
-        cantidad: Number(document.getElementById("inv-cantidad").value),
-        unidad: document.getElementById("inv-unidad").value,
-        minimo: Number(document.getElementById("inv-minimo").value || 0),
-        color_hex: document.getElementById("inv-color").value
-      };
+      await ejecutarConBloqueo(document.getElementById("btn-submit-inv"), async () => {
+        const campos = {
+          categoria: document.getElementById("inv-categoria").value,
+          nombre: document.getElementById("inv-nombre").value.trim(),
+          cantidad: Number(document.getElementById("inv-cantidad").value),
+          unidad: document.getElementById("inv-unidad").value,
+          minimo: Number(document.getElementById("inv-minimo").value || 0),
+          color_hex: document.getElementById("inv-color").value
+        };
 
-      if (state.editandoInventarioId !== null) {
-        const item = state.inventario.find((i) => String(i.id) === String(state.editandoInventarioId));
-        if (!item) return;
-        Object.assign(item, campos);
+        if (state.editandoInventarioId !== null) {
+          const item = state.inventario.find((i) => String(i.id) === String(state.editandoInventarioId));
+          if (!item) return;
+          Object.assign(item, campos);
+          renderizarInventarioActual();
+          formInv.reset();
+          cerrarModal("modal-inventario");
+          showToast("Ítem actualizado");
+          await guardarItemInventario({ tipo: "editar", item });
+          return;
+        }
+
+        const nuevo = {
+          id: Date.now().toString(),
+          ...campos
+        };
+        state.inventario.push(nuevo);
         renderizarInventarioActual();
         formInv.reset();
         cerrarModal("modal-inventario");
-        showToast("Ítem actualizado");
-        await guardarItemInventario({ tipo: "editar", item });
-        return;
-      }
-
-      const nuevo = {
-        id: Date.now().toString(),
-        ...campos
-      };
-      state.inventario.push(nuevo);
-      renderizarInventarioActual();
-      formInv.reset();
-      cerrarModal("modal-inventario");
-      showToast("Ítem guardado en inventario");
-      await guardarItemInventario({ tipo: "nuevo", item: nuevo });
+        showToast("Ítem guardado en inventario");
+        await guardarItemInventario({ tipo: "nuevo", item: nuevo });
+      });
     });
   }
 
@@ -1276,65 +1460,82 @@ function initEventListeners() {
   if (formPedidos) {
     formPedidos.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const partes = Array.from(state.piezasSeleccionadasPedido.values()).map(
-        (p) => `${p.cantidad}x ${p.nombre}`
-      );
-      const notas = document.getElementById("ped-notas")?.value.trim() || "";
-      let detallePedido = partes.join(" + ");
-      if (notas) {
-        detallePedido = detallePedido ? `${detallePedido} — ${notas}` : notas;
-      }
+      await ejecutarConBloqueo(document.getElementById("btn-submit-pedido"), async () => {
+        const partes = Array.from(state.piezasSeleccionadasPedido.values()).map(
+          (p) => `${p.cantidad}x ${p.nombre}`
+        );
+        const notas = document.getElementById("ped-notas")?.value.trim() || "";
+        let detallePedido = partes.join(" + ");
+        if (notas) {
+          detallePedido = detallePedido ? `${detallePedido} — ${notas}` : notas;
+        }
 
-      if (!detallePedido) {
-        alert("Selecciona al menos una pieza o escribe una especificación.");
-        inputBuscarPiezas?.focus();
-        return;
-      }
+        if (!detallePedido) {
+          alert("Selecciona al menos una pieza o escribe una especificación.");
+          inputBuscarPiezas?.focus();
+          return;
+        }
 
-      if (state.editandoPedidoId !== null) {
-        const pedido = state.pedidos.find((p) => String(p.id) === String(state.editandoPedidoId));
-        if (!pedido) return;
+        if (state.editandoPedidoId !== null) {
+          const pedido = state.pedidos.find((p) => String(p.id) === String(state.editandoPedidoId));
+          if (!pedido) return;
 
-        pedido.fecha_entrega = document.getElementById("ped-entrega").value;
-        pedido.cliente = document.getElementById("ped-cliente").value.trim();
-        pedido.detalle_pedido = detallePedido;
-        pedido.total = Number(document.getElementById("ped-total").value);
-        pedido.abono = Number(document.getElementById("ped-abono").value || 0);
+          pedido.fecha_entrega = document.getElementById("ped-entrega").value;
+          pedido.cliente = document.getElementById("ped-cliente").value.trim();
+          pedido.detalle_pedido = detallePedido;
+          pedido.total = Number(document.getElementById("ped-total").value);
+          pedido.abono = Number(document.getElementById("ped-abono").value || 0);
 
+          renderizarPedidosActual();
+          formPedidos.reset();
+          state.piezasSeleccionadasPedido.clear();
+          ultimoTotalSugeridoPedido = null;
+          cerrarModal("modal-pedido");
+          showToast("Pedido actualizado");
+          await guardarPedido({ tipo: "editar", pedido });
+          return;
+        }
+
+        const nuevoPedido = {
+          id: Date.now().toString(),
+          fecha_pedido: new Date().toISOString().split("T")[0],
+          fecha_entrega: document.getElementById("ped-entrega").value,
+          cliente: document.getElementById("ped-cliente").value.trim(),
+          detalle_pedido: detallePedido,
+          total: Number(document.getElementById("ped-total").value),
+          abono: Number(document.getElementById("ped-abono").value || 0),
+          estado: "Por imprimir"
+        };
+        state.pedidos.push(nuevoPedido);
         renderizarPedidosActual();
         formPedidos.reset();
         state.piezasSeleccionadasPedido.clear();
         ultimoTotalSugeridoPedido = null;
         cerrarModal("modal-pedido");
-        showToast("Pedido actualizado");
-        await guardarPedido({ tipo: "editar", pedido });
-        return;
-      }
-
-      const nuevoPedido = {
-        id: Date.now().toString(),
-        fecha_pedido: new Date().toISOString().split("T")[0],
-        fecha_entrega: document.getElementById("ped-entrega").value,
-        cliente: document.getElementById("ped-cliente").value.trim(),
-        detalle_pedido: detallePedido,
-        total: Number(document.getElementById("ped-total").value),
-        abono: Number(document.getElementById("ped-abono").value || 0),
-        estado: "Por imprimir"
-      };
-      state.pedidos.push(nuevoPedido);
-      renderizarPedidosActual();
-      formPedidos.reset();
-      state.piezasSeleccionadasPedido.clear();
-      ultimoTotalSugeridoPedido = null;
-      cerrarModal("modal-pedido");
-      showToast("Pedido agendado");
-      await guardarPedido({ tipo: "nuevo", pedido: nuevoPedido });
+        showToast("Pedido agendado");
+        await guardarPedido({ tipo: "nuevo", pedido: nuevoPedido });
+      });
     });
   }
 
   if (filtroPedidos) {
     filtroPedidos.addEventListener("change", renderizarPedidosActual);
   }
+
+  document.getElementById("buscar-pedidos")?.addEventListener("input", renderizarPedidosActual);
+
+  document.getElementById("btn-eliminar-pedido")?.addEventListener("click", async (e) => {
+    await ejecutarConBloqueo(e.currentTarget, async () => {
+      if (state.editandoPedidoId === null) return;
+      if (!confirm("¿Eliminar este pedido?")) return;
+      const id = state.editandoPedidoId;
+      state.pedidos = state.pedidos.filter((p) => String(p.id).trim() !== String(id).trim());
+      renderizarPedidosActual();
+      cerrarModal("modal-pedido");
+      showToast("Pedido eliminado");
+      await deleteRowFromSheet(CONFIG.SHEETS_URL, "Pedidos", id);
+    });
+  });
 
   // --- EVENTOS CRONOGRAMA ---
   document.querySelectorAll(".crono-view-btn").forEach((btn) => {
@@ -1391,43 +1592,7 @@ function initEventListeners() {
   });
 
   document.getElementById("crono-pedido")?.addEventListener("change", (e) => {
-    const pedidoId = e.target.value;
-    const tituloInput = document.getElementById("crono-titulo");
-
-    if (!pedidoId) {
-      actualizarSelectorPiezasPedidoCrono("");
-      if (tituloInput && tituloInput.value.trim() === ultimoTituloCronoAuto) {
-        tituloInput.value = "";
-        ultimoTituloCronoAuto = "";
-      }
-      return;
-    }
-
-    const p = state.pedidos.find((ped) => String(ped.id) === String(pedidoId));
-    if (!p) {
-      actualizarSelectorPiezasPedidoCrono("");
-      return;
-    }
-
-    const { piezas } = extraerPiezasDePedido(p.detalle_pedido);
-    if (piezas.length === 0) {
-      actualizarSelectorPiezasPedidoCrono(pedidoId);
-      if (tituloInput) {
-        const actual = tituloInput.value.trim();
-        if (!actual || actual === ultimoTituloCronoAuto) {
-          const sugerido = `${p.cliente}: ${p.detalle_pedido}`;
-          tituloInput.value = sugerido;
-          ultimoTituloCronoAuto = sugerido;
-        }
-      }
-      return;
-    }
-
-    if (tituloInput && tituloInput.value.trim() === ultimoTituloCronoAuto) {
-      tituloInput.value = "";
-      ultimoTituloCronoAuto = "";
-    }
-    actualizarSelectorPiezasPedidoCrono(pedidoId);
+    aplicarPedidoSeleccionadoCrono(e.target.value);
   });
 
   ["crono-fecha", "crono-hora-inicio", "crono-horas", "crono-minutos", "crono-estado"].forEach((elId) => {
@@ -1438,15 +1603,17 @@ function initEventListeners() {
     }
   });
 
-  document.getElementById("btn-eliminar-crono")?.addEventListener("click", async () => {
-    if (state.editandoCronoId === null) return;
-    if (!confirm("¿Eliminar esta impresión del cronograma?")) return;
-    const id = state.editandoCronoId;
-    state.cronograma = state.cronograma.filter((c) => String(c.id) !== String(id));
-    renderizarVistaCronograma();
-    cerrarModal("modal-cronograma");
-    showToast("Impresión eliminada");
-    await guardarCronograma({ tipo: "eliminar", id });
+  document.getElementById("btn-eliminar-crono")?.addEventListener("click", async (e) => {
+    await ejecutarConBloqueo(e.currentTarget, async () => {
+      if (state.editandoCronoId === null) return;
+      if (!confirm("¿Eliminar esta impresión del cronograma?")) return;
+      const id = state.editandoCronoId;
+      state.cronograma = state.cronograma.filter((c) => String(c.id).trim() !== String(id).trim());
+      renderizarVistaCronograma();
+      cerrarModal("modal-cronograma");
+      showToast("Impresión eliminada");
+      await guardarCronograma({ tipo: "eliminar", id });
+    });
   });
 
   const formCrono = document.getElementById("form-cronograma");
@@ -1488,112 +1655,116 @@ function initEventListeners() {
   if (formEntregar) {
     formEntregar.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const pedido = state.pedidos.find((p) => String(p.id) === String(state.pedidoEntregandoId));
-      if (!pedido) return;
+      await ejecutarConBloqueo(formEntregar.querySelector('button[type="submit"]'), async () => {
+        const pedido = state.pedidos.find((p) => String(p.id) === String(state.pedidoEntregandoId));
+        if (!pedido) return;
 
-      const calc = renderPreviewEntregaPedido(pedido, state.catalogo, state.ventas, state.gastos);
-      const ahora = new Date();
-      const fecha =
-        ahora.toLocaleDateString("es-CO", { day: "2-digit", month: "short" }) +
-        " " +
-        ahora.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
+        const calc = renderPreviewEntregaPedido(pedido, state.catalogo, state.ventas, state.gastos);
+        const ahora = new Date();
+        const fecha =
+          ahora.toLocaleDateString("es-CO", { day: "2-digit", month: "short" }) +
+          " " +
+          ahora.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
 
-      const detalleBase = `${pedido.cliente ? pedido.cliente + ": " : ""}${pedido.detalle_pedido || ""}`.trim();
-      const row = {
-        id: "v_" + Date.now(),
-        fecha,
-        detalle: detalleBase + (calc.pint > 0 ? " (+pintura)" : ""),
-        ingreso: calc.ingreso,
-        caja: calc.caja,
-        utilidad: calc.utilidad,
-        andrea: Number(calc.rep.andrea.toFixed(2)),
-        nico: Number(calc.rep.nico.toFixed(2)),
-        mariana: Number(calc.rep.mariana.toFixed(2))
-      };
+        const detalleBase = `${pedido.cliente ? pedido.cliente + ": " : ""}${pedido.detalle_pedido || ""}`.trim();
+        const row = {
+          id: "v_" + Date.now(),
+          fecha,
+          detalle: detalleBase + (calc.pint > 0 ? " (+pintura)" : ""),
+          ingreso: calc.ingreso,
+          caja: calc.caja,
+          utilidad: calc.utilidad,
+          andrea: Number(calc.rep.andrea.toFixed(2)),
+          nico: Number(calc.rep.nico.toFixed(2)),
+          mariana: Number(calc.rep.mariana.toFixed(2))
+        };
 
-      const { piezas } = extraerPiezasDePedido(pedido.detalle_pedido);
-      for (const piezaEntregada of piezas) {
-        const itemInv = state.inventario.find(
-          (inv) =>
-            inv.categoria === "Producto Terminado" &&
-            inv.nombre.trim().toLowerCase() === piezaEntregada.nombre.trim().toLowerCase()
-        );
-        if (itemInv) {
-          itemInv.cantidad = Math.max(0, Number(itemInv.cantidad) - Number(piezaEntregada.cantidad));
-          await guardarItemInventario({ tipo: "ajustar", id: itemInv.id, cantidad: itemInv.cantidad });
+        const { piezas } = extraerPiezasDePedido(pedido.detalle_pedido);
+        for (const piezaEntregada of piezas) {
+          const itemInv = state.inventario.find(
+            (inv) =>
+              inv.categoria === "Producto Terminado" &&
+              inv.nombre.trim().toLowerCase() === piezaEntregada.nombre.trim().toLowerCase()
+          );
+          if (itemInv) {
+            itemInv.cantidad = Math.max(0, Number(itemInv.cantidad) - Number(piezaEntregada.cantidad));
+            await guardarItemInventario({ tipo: "ajustar", id: itemInv.id, cantidad: itemInv.cantidad });
+          }
         }
-      }
 
-      state.ventas.unshift(row);
-      pedido.estado = "Entregado";
-      state.pedidoEntregandoId = null;
+        state.ventas.unshift(row);
+        pedido.estado = "Entregado";
+        state.pedidoEntregandoId = null;
 
-      renderizarInventarioActual();
-      renderizarPedidosActual();
-      renderizarDashboardActual();
-      renderPreviewPedido(state.pedidoActual, state.ventas, state.gastos);
+        renderizarInventarioActual();
+        renderizarPedidosActual();
+        renderizarDashboardActual();
+        renderPreviewPedido(state.pedidoActual, state.ventas, state.gastos);
 
-      formEntregar.reset();
-      cerrarModal("modal-entregar-pedido");
-      showToast("Pedido entregado y venta registrada");
+        formEntregar.reset();
+        cerrarModal("modal-entregar-pedido");
+        showToast("Pedido entregado y venta registrada");
 
-      await guardarPedido({ tipo: "estado", id: pedido.id, estado: "Entregado" });
-      await guardarEnSheets(CONFIG.SHEETS_URL, { sheet: "Ventas", action: "add", row });
+        await guardarPedido({ tipo: "estado", id: pedido.id, estado: "Entregado" });
+        await guardarEnSheets(CONFIG.SHEETS_URL, { sheet: "Ventas", action: "add", row });
+      });
     });
   }
 
   if (formCrono) {
     formCrono.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const horas = Math.max(0, parseInt(document.getElementById("crono-horas").value, 10) || 0);
-      const minutos = Math.max(0, parseInt(document.getElementById("crono-minutos").value, 10) || 0);
-      const duracionMin = horas * 60 + minutos;
-      if (duracionMin <= 0) {
-        alert("La duración debe ser mayor a 0 minutos.");
-        document.getElementById("crono-horas")?.focus();
-        return;
-      }
+      await ejecutarConBloqueo(document.getElementById("btn-submit-crono"), async () => {
+        const horas = Math.max(0, parseInt(document.getElementById("crono-horas").value, 10) || 0);
+        const minutos = Math.max(0, parseInt(document.getElementById("crono-minutos").value, 10) || 0);
+        const duracionMin = horas * 60 + minutos;
+        if (duracionMin <= 0) {
+          alert("La duración debe ser mayor a 0 minutos.");
+          document.getElementById("crono-horas")?.focus();
+          return;
+        }
 
-      const payloadCampos = {
-        fecha: document.getElementById("crono-fecha").value,
-        hora_inicio: document.getElementById("crono-hora-inicio").value,
-        duracion_min: duracionMin,
-        titulo: document.getElementById("crono-titulo").value.trim(),
-        pedido_id: document.getElementById("crono-pedido").value,
-        filamento: document.getElementById("crono-filamento").value,
-        gramos: Number(document.getElementById("crono-gramos").value || 0),
-        responsable: document.getElementById("crono-responsable").value,
-        estado: document.getElementById("crono-estado").value,
-        notas: document.getElementById("crono-notas").value.trim()
-      };
+        const payloadCampos = {
+          fecha: document.getElementById("crono-fecha").value,
+          hora_inicio: document.getElementById("crono-hora-inicio").value,
+          duracion_min: duracionMin,
+          titulo: document.getElementById("crono-titulo").value.trim(),
+          pedido_id: document.getElementById("crono-pedido").value,
+          filamento: document.getElementById("crono-filamento").value,
+          gramos: Number(document.getElementById("crono-gramos").value || 0),
+          responsable: document.getElementById("crono-responsable").value,
+          estado: document.getElementById("crono-estado").value,
+          notas: document.getElementById("crono-notas").value.trim()
+        };
 
-      if (state.editandoCronoId !== null) {
-        const item = state.cronograma.find((c) => String(c.id) === String(state.editandoCronoId));
-        if (!item) return;
-        const estadoAnterior = item.estado;
-        Object.assign(item, payloadCampos);
+        if (state.editandoCronoId !== null) {
+          const item = state.cronograma.find((c) => String(c.id).trim() === String(state.editandoCronoId).trim());
+          if (!item) return;
+          const estadoAnterior = item.estado;
+          Object.assign(item, payloadCampos);
+          renderizarVistaCronograma();
+          formCrono.reset();
+          cerrarModal("modal-cronograma");
+          showToast("Cronograma actualizado");
+          await guardarCronograma({ tipo: "editar", item });
+          await ofrecerDescuentoFilamentoSiTermino(item, estadoAnterior);
+          return;
+        }
+
+        const nuevoItem = {
+          id: Date.now().toString(),
+          ...payloadCampos
+        };
+        state.cronograma.push(nuevoItem);
+        state.fechaCronograma = normalizarFechaISO(nuevoItem.fecha);
+        state.semanaCronograma = obtenerLunesSemana(nuevoItem.fecha);
         renderizarVistaCronograma();
         formCrono.reset();
         cerrarModal("modal-cronograma");
-        showToast("Cronograma actualizado");
-        await guardarCronograma({ tipo: "editar", item });
-        await ofrecerDescuentoFilamentoSiTermino(item, estadoAnterior);
-        return;
-      }
-
-      const nuevoItem = {
-        id: Date.now().toString(),
-        ...payloadCampos
-      };
-      state.cronograma.push(nuevoItem);
-      state.fechaCronograma = normalizarFechaISO(nuevoItem.fecha);
-      state.semanaCronograma = obtenerLunesSemana(nuevoItem.fecha);
-      renderizarVistaCronograma();
-      formCrono.reset();
-      cerrarModal("modal-cronograma");
-      showToast("Impresión agendada");
-      await guardarCronograma({ tipo: "nuevo", item: nuevoItem });
-      await ofrecerDescuentoFilamentoSiTermino(nuevoItem, "");
+        showToast("Impresión agendada");
+        await guardarCronograma({ tipo: "nuevo", item: nuevoItem });
+        await ofrecerDescuentoFilamentoSiTermino(nuevoItem, "");
+      });
     });
   }
 }

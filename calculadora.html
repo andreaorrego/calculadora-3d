@@ -32,9 +32,9 @@
         <button class="tab-btn active" data-tab="ventas">1. Ventas</button>
         <button class="tab-btn" data-tab="catalogo">2. Catálogo</button>
         <button class="tab-btn" data-tab="gastos">3. Gastos y Aportes</button>
-        <button class="tab-btn" data-tab="inventario">4. Inventario</button>
-        <button class="tab-btn" data-tab="pedidos">5. Pedidos</button>
-        <button class="tab-btn" data-tab="cronograma">6. Cronograma</button>
+        <button class="tab-btn" data-tab="inventario">4. Inventario <span class="tab-badge hidden" id="badge-tab-inventario"></span></button>
+        <button class="tab-btn" data-tab="pedidos">5. Pedidos <span class="tab-badge hidden" id="badge-tab-pedidos"></span></button>
+        <button class="tab-btn" data-tab="cronograma">6. Cronograma <span class="tab-badge hidden" id="badge-tab-cronograma"></span></button>
       </nav>
     </div>
   </header>
@@ -257,6 +257,7 @@
     <div class="flex-between">
       <h3>⏳ Cola de Producción</h3>
       <div class="card-header-actions">
+        <input type="search" id="buscar-pedidos" class="catalogo-search-input" placeholder="🔍 Buscar pedido o cliente..." autocomplete="off" />
         <select id="filtro-pedidos" style="width: auto;">
           <option value="PENDIENTES">Todos los pendientes</option>
           <option value="Por imprimir">🖨️ Por imprimir</option>
@@ -267,6 +268,7 @@
         <button type="button" class="btn btn-primary btn-sm" id="btn-abrir-modal-pedido">+ Nuevo Pedido</button>
       </div>
     </div>
+    <div id="pedidos-resumen" class="crono-summary"></div>
     <div id="lista-pedidos" class="pedidos-grid"></div>
   </div>
 </section>
@@ -396,9 +398,12 @@
         <label for="ped-abono">Abono recibido ($)</label>
         <input type="number" id="ped-abono" min="0" value="0" />
       </div>
-      <div class="modal-actions col-span-2">
-        <button type="button" class="btn btn-outline" data-close-modal="modal-pedido">Cancelar</button>
-        <button type="submit" id="btn-submit-pedido" class="btn btn-primary">Agendar Pedido</button>
+      <div class="modal-actions modal-actions-split col-span-2">
+        <button type="button" id="btn-eliminar-pedido" class="btn btn-danger hidden">🗑️ Eliminar</button>
+        <div class="flex-gap">
+          <button type="button" class="btn btn-outline" data-close-modal="modal-pedido">Cancelar</button>
+          <button type="submit" id="btn-submit-pedido" class="btn btn-primary">Agendar Pedido</button>
+        </div>
       </div>
     </form>
   </div>
@@ -638,7 +643,7 @@
       </p>
       <div class="modal-actions col-span-2">
         <button type="button" class="btn btn-outline" data-close-modal="modal-gasto">Cancelar</button>
-        <button type="submit" class="btn btn-primary">Guardar Gasto</button>
+        <button type="submit" id="btn-submit-gasto" class="btn btn-primary">Guardar Gasto</button>
       </div>
     </form>
   </div>
