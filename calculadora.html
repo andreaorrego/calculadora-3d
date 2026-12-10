@@ -85,7 +85,7 @@
           </div>
           <div>
             <label for="cant-pieza">Cantidad</label>
-            <input type="number" id="cant-pieza" value="1" min="1" />
+            <input type="number" id="cant-pieza" value="1" min="1" step="1" />
           </div>
           <div>
             <button class="btn btn-outline btn-block" id="btn-agregar-pedido">+ Agregar</button>
@@ -99,11 +99,11 @@
         <div class="row-2">
           <div>
             <label for="pintura-extra">Pintura extra (COP)</label>
-            <input type="number" id="pintura-extra" value="0" min="0" step="100" />
+            <input type="number" id="pintura-extra" value="0" min="0" step="any" />
           </div>
           <div>
             <label for="precio-venta">Precio cobrado al cliente (COP)</label>
-            <input type="number" id="precio-venta" value="0" min="0" step="500" />
+            <input type="number" id="precio-venta" value="0" min="0" step="any" />
           </div>
         </div>
 
@@ -347,7 +347,7 @@
             <option value="und">und (unidades)</option>
             <option value="ml">ml</option>
           </select>
-          <input type="number" id="inv-minimo" min="0" value="100" title="Stock mínimo para alerta" />
+          <input type="number" id="inv-minimo" min="0" step="any" value="100" title="Stock mínimo para alerta" />
         </div>
       </div>
       <div class="modal-actions modal-actions-split col-span-2">
@@ -392,11 +392,11 @@
       </div>
       <div>
         <label for="ped-total">Valor Total ($)</label>
-        <input type="number" id="ped-total" min="0" placeholder="45000" required />
+        <input type="number" id="ped-total" min="0" step="any" placeholder="45000" required />
       </div>
       <div>
         <label for="ped-abono">Abono recibido ($)</label>
-        <input type="number" id="ped-abono" min="0" value="0" />
+        <input type="number" id="ped-abono" min="0" step="any" value="0" />
       </div>
       <div class="modal-actions modal-actions-split col-span-2">
         <button type="button" id="btn-eliminar-pedido" class="btn btn-danger hidden">🗑️ Eliminar</button>
@@ -445,9 +445,9 @@
       <div>
         <label>Duración (Bambu Studio)</label>
         <div class="flex-gap">
-          <input type="number" id="crono-horas" min="0" max="99" value="2" aria-label="Horas" />
+          <input type="number" id="crono-horas" min="0" max="99" step="1" value="2" aria-label="Horas" />
           <span class="crono-dur-unit">h</span>
-          <input type="number" id="crono-minutos" min="0" max="59" value="0" aria-label="Minutos" />
+          <input type="number" id="crono-minutos" min="0" max="59" step="1" value="0" aria-label="Minutos" />
           <span class="crono-dur-unit">min</span>
         </div>
       </div>
@@ -471,7 +471,7 @@
       </div>
       <div>
         <label for="crono-gramos">Gramos estimados (g)</label>
-        <input type="number" id="crono-gramos" min="0" step="1" placeholder="Ej: 120" />
+        <input type="number" id="crono-gramos" min="0" step="any" placeholder="Ej: 120" />
       </div>
       <div>
         <label for="crono-responsable">Responsable</label>
@@ -519,11 +519,11 @@
       <div class="row-2">
         <div>
           <label for="ent-pintura">Pintura extra (COP)</label>
-          <input type="number" id="ent-pintura" value="0" min="0" step="100" />
+          <input type="number" id="ent-pintura" value="0" min="0" step="any" />
         </div>
         <div>
           <label for="ent-precio">Precio cobrado al cliente (COP)</label>
-          <input type="number" id="ent-precio" value="0" min="0" step="500" required />
+          <input type="number" id="ent-precio" value="0" min="0" step="any" required />
         </div>
       </div>
       <div class="preview-box">
@@ -559,15 +559,15 @@
         <div class="calc-helper-grid">
           <div>
             <label for="calc-cat-gramos">Filamento (g)</label>
-            <input type="number" id="calc-cat-gramos" min="0" step="1" placeholder="Ej: 85" />
+            <input type="number" id="calc-cat-gramos" min="0" step="any" placeholder="Ej: 85" />
           </div>
           <div>
             <label for="calc-cat-horas">Tiempo (horas)</label>
-            <input type="number" id="calc-cat-horas" min="0" step="0.1" placeholder="Ej: 3.5" />
+            <input type="number" id="calc-cat-horas" min="0" step="any" placeholder="Ej: 3.5" />
           </div>
           <div>
             <label for="calc-cat-precio-kg">Rollo 1kg ($)</label>
-            <input type="number" id="calc-cat-precio-kg" min="0" step="1000" value="75000" />
+            <input type="number" id="calc-cat-precio-kg" min="0" step="any" value="75000" />
           </div>
         </div>
         <button type="button" id="btn-aplicar-calc-cat" class="btn btn-outline btn-sm mt-8">Calcular y llenar costos</button>
@@ -578,19 +578,19 @@
       </div>
       <div>
         <label for="edit-cat-mat">Material ($)</label>
-        <input type="number" id="edit-cat-mat" step="0.01" min="0" required />
+        <input type="number" id="edit-cat-mat" step="any" min="0" required />
       </div>
       <div>
         <label for="edit-cat-luz">Luz ($)</label>
-        <input type="number" id="edit-cat-luz" step="0.01" min="0" required />
+        <input type="number" id="edit-cat-luz" step="any" min="0" required />
       </div>
       <div>
         <label for="edit-cat-desg">Desgaste ($)</label>
-        <input type="number" id="edit-cat-desg" step="0.01" min="0" required />
+        <input type="number" id="edit-cat-desg" step="any" min="0" required />
       </div>
       <div>
         <label for="edit-cat-sug">Precio sug. ($)</label>
-        <input type="number" id="edit-cat-sug" step="100" min="0" required />
+        <input type="number" id="edit-cat-sug" step="any" min="0" required />
       </div>
       <div class="col-span-2">
         <div class="crono-fin-box">Costo directo total: <strong id="edit-cat-costo-preview">$0,00</strong></div>
@@ -627,7 +627,7 @@
       </div>
       <div>
         <label for="gas-monto">Valor (COP)</label>
-        <input type="number" id="gas-monto" placeholder="65000" min="1" step="100" required />
+        <input type="number" id="gas-monto" placeholder="65000" min="1" step="any" required />
       </div>
       <div class="col-span-2">
         <label for="gas-origen">¿De dónde salió la plata?</label>
