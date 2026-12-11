@@ -29,12 +29,4 @@ export const CONFIG = {
       mariana: 1 / 3
     },
   
-    BASE: {
-      caja: 27210.39,
-      abonado: {
-        andrea: 17331.32,
-        nico: 81044.37,
-        mariana: 4413.92
-      }
-    }
   };
